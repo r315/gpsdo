@@ -23,7 +23,7 @@ typedef struct app_eep {
     uint32_t clk_out_freq;
 }app_eep_t;
 
-typedef struct app_ {
+typedef struct app_state {
     uint32_t log_temp    : 1;
     uint32_t log_vref    : 1;
     uint32_t log_count   : 1;
@@ -97,6 +97,52 @@ static float tempRead(void)
     return temp_k - 273.15f;
 }
 
+
+#ifdef ENABLE_ADC
+static int adcCmd(int argc, char **argv)
+{
+
+    if(CLI_IS_PARM_1("help") || argc == 1){
+        printf("Usage: adc [args]\n");
+        printf("  chv,  print all channel voltages\n");
+        printf("  cal,  recalibrate adc\n");
+        return CLI_OK;
+    }
+
+    adcConversionStart(TRUE);
+
+    if(CLI_IS_PARM_1("cal")){
+        printf(" vref_raw  : %ld\n", adcCalibrate());
+        adcConversionStart(TRUE);
+        printf(" vref      : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("chv")){
+        printf(" VTHT  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_TS_EXT));
+        printf(" VREF  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
+        printf(" VDD   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_VDD));
+        #ifdef ENABLE_DAC
+        printf(" VDAC  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
+        #endif
+        printf(" VOXCO : %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC));
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("raw")){
+        printf(" VTHT  : %d\n", adcConversionGet(ADC_CHANNEL_TS_EXT));
+        printf(" VREF  : %d\n", adcConversionGet(ADC_CHANNEL_INTRV));
+        printf(" VDD   : %d\n", adcConversionGet(ADC_CHANNEL_VDD));
+        #ifdef ENABLE_DAC
+        printf(" VDAC  : %d\n", adcConversionGet(ADC_CHANNEL_DAC_FB));
+        #endif
+        printf(" VOXCO : %d\n", adcConversionGet(ADC_CHANNEL_OXCO_VCC));
+        return CLI_OK;
+    }
+
+    return CLI_BAD_PARAM;
+}
+#endif
 
 #ifdef ENABLE_I2C
 static int i2cCmd(int argc, char **argv)
@@ -202,13 +248,6 @@ static int i2cCmd(int argc, char **argv)
 }
 #endif
 
-static int resetCmd(int argc, char **argv)
-{
-    (void)argc;(void)argv;
-    board_reset();
-    return CLI_OK;
-}
-
 static int clearCmd(int argc, char **argv)
 {
     (void)argc;(void)argv;
@@ -216,9 +255,26 @@ static int clearCmd(int argc, char **argv)
     return CLI_OK;
 }
 
+static int clockCmd(int argc, char **argv)
+{
+    int32_t value;
+
+    if(CLI_IS_PARM_1("help") || argc == 1){
+        printf("Usage: clk <0|1>\n");
+        printf("  Select OCXO/LO\n");
+        return CLI_OK;
+    }
+
+    if(CLI_Ia2i(argv[1], &value)){
+        clockSelect((enum clk_sel)(value &1));
+        return CLI_OK;
+    }
+
+    return CLI_BAD_PARAM;
+}
 
 #if ENABLE_CLOCK_GEN
-static int clockCmd(int argc, char **argv)
+static int clockGenCmd(int argc, char **argv)
 {
     uint64_t freq;
     int32_t value;
@@ -325,6 +381,45 @@ static int clockCmd(int argc, char **argv)
 }
 #endif
 
+#ifdef ENABLE_COUNT
+static int countCmd(int argc, char **argv)
+{
+    if(CLI_IS_PARM_1("help") || argc == 1){
+        printf("Usage: count [args]\n");
+        printf("  start\n");
+        printf("  stop\n");
+        printf("  mode <0|1>, 0: Reciprocal, 1: Direct\n");
+        printf("  src <0|1>\n");
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("start")){
+        countEocSet(countHandler);
+        countStart();
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("stop")){
+        countStop();
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("mode")){
+        countConfig(argv[2][0] == '1' ?
+            COUNT_CFG_DIRECT : COUNT_CFG_RECIPROCAL);
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("src")){
+        countGateSelect(argv[2][0] == '1' ?
+            GATE_SEL_EXT : GATE_SEL_CLKO);
+        return CLI_OK;
+    }
+
+    return CLI_BAD_PARAM;
+}
+#endif
+
 #ifdef ENABLE_DAC
 static int dacCmd(int argc, char **argv)
 {
@@ -390,91 +485,6 @@ static int gpsCmd(int argc, char **argv)
 }
 #endif
 
-#ifdef ENABLE_ADC
-static int adcCmd(int argc, char **argv)
-{
-
-    if(CLI_IS_PARM_1("help") || argc == 1){
-        printf("Usage: adc [args]\n");
-        printf("  chv,  print all channel voltages\n");
-        printf("  cal,  recalibrate adc\n");
-        return CLI_OK;
-    }
-
-    adcConversionStart(TRUE);
-
-    if(CLI_IS_PARM_1("cal")){
-        printf(" vref_raw  : %ld\n", adcCalibrate());
-        adcConversionStart(TRUE);
-        printf(" vref      : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
-        return CLI_OK;
-    }
-
-    if(CLI_IS_PARM_1("chv")){
-        printf(" VTHT  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_TS_EXT));
-        printf(" VREF  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
-        printf(" VDD   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_VDD));
-        #ifdef ENABLE_DAC
-        printf(" VDAC  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
-        #endif
-        printf(" VOXCO : %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC));
-        return CLI_OK;
-    }
-
-    if(CLI_IS_PARM_1("raw")){
-        printf(" VTHT  : %d\n", adcConversionGet(ADC_CHANNEL_TS_EXT));
-        printf(" VREF  : %d\n", adcConversionGet(ADC_CHANNEL_INTRV));
-        printf(" VDD   : %d\n", adcConversionGet(ADC_CHANNEL_VDD));
-        #ifdef ENABLE_DAC
-        printf(" VDAC  : %d\n", adcConversionGet(ADC_CHANNEL_DAC_FB));
-        #endif
-        printf(" VOXCO : %d\n", adcConversionGet(ADC_CHANNEL_OXCO_VCC));
-        return CLI_OK;
-    }
-
-    return CLI_BAD_PARAM;
-}
-#endif
-
-#if 0
-static int oscCmd(int argc, char **argv)
-{
-    uint32_t val;
-
-    if(argc == 1){
-        val = 0;
-        i2cWrite(0x13, (const uint8_t*)&val, 1);
-        i2cRead(0x13, (uint8_t*)&val, sizeof(val));
-        printf("0x%lx (%lu)\n", val, val);
-    }
-
-    if(!strcmp("trim", argv[1])){
-        val = 0;
-        i2cWrite(0x13, (const uint8_t*)&val, 1);
-        i2cRead(0x13, (uint8_t*)&val, sizeof(val));
-        char c;
-        do{
-            printf("%lx    \r", val);
-            c = getchar();
-            switch(c){
-                case '+': val++; break;
-                case '-': val--; break;
-                case 'r': val =  0xD5555555; break;
-                default: break;
-            }
-            uint8_t data[5];
-            data[0] = 0;
-            data[1] = (uint8_t)val;
-            data[2] = (uint8_t)(val>>8);
-            data[3] = (uint8_t)(val>>16);
-            data[4] = (uint8_t)(val>>24);
-            i2cWrite(0x13, data, sizeof(data));
-        }while(c != 'q');
-    }
-    return CLI_OK;
-}
-#endif
-
 #ifdef ENABLE_PPS
 static int ppsCmd(int argc, char **argv)
 {
@@ -514,42 +524,12 @@ static int ppsCmd(int argc, char **argv)
 }
 #endif
 
-#ifdef ENABLE_COUNT
-static int countCmd(int argc, char **argv)
+static int resetCmd(int argc, char **argv)
 {
-    if(CLI_IS_PARM_1("help") || argc == 1){
-        printf("Usage: count [args]\n");
-        printf("  start\n");
-        printf("  stop\n");
-        printf("  mode <0|1>\n");
-        printf("  src <0|1>\n");
-        return CLI_OK;
-    }
-
-    if(CLI_IS_PARM_1("start")){
-        countEocSet(countHandler);
-        countStart();
-        return CLI_OK;
-    }
-
-    if(CLI_IS_PARM_1("stop")){
-        countStop();
-        return CLI_OK;
-    }
-
-    if(CLI_IS_PARM_1("mode")){
-        countConfig(argv[2][0] == '1');
-        return CLI_OK;
-    }
-
-    if(CLI_IS_PARM_1("src")){
-        countGateSelect(argv[2][0] == '1');
-        return CLI_OK;
-    }
-
-    return CLI_BAD_PARAM;
+    (void)argc;(void)argv;
+    board_reset();
+    return CLI_OK;
 }
-#endif
 
 static int sysCmd(int argc, char **argv)
 {
@@ -687,6 +667,7 @@ cli_command_t cli_cmds [] = {
     {"clear", clearCmd},
     {"sys", sysCmd},
     {"test", testCmd},
+    {"clk", clockCmd},
 #ifdef ENABLE_I2C
     {"i2c", i2cCmd},
 #endif
@@ -859,7 +840,12 @@ void app(void)
 
             if(sys.log_vref){
                 //printf("Vrefint %ldmV", adcVoltageGet(ADC_CHANNEL_INTRV));
-                adcSerialSend((const uint8_t[]){ADC_CHANNEL_INTRV, ADC_CHANNEL_VDD, ADC_CHANNEL_OXCO_VCC}, 3);
+                adcSerialSend((const uint8_t[]){
+                    ADC_CHANNEL_INTRV,
+                    ADC_CHANNEL_VDD,
+                    ADC_CHANNEL_OXCO_VCC,
+                    ADC_CHANNEL_TS_EXT
+                }, 4);
             }
             adcConversionStart(FALSE);
 #endif
