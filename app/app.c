@@ -14,7 +14,7 @@
 #define VERSION "vx.x.x"
 #endif
 
-#define SYS_LOG_TICK          500   /* ms */
+#define SYS_LOG_TICK          100   /* ms */
 #define WDT_TIMEOUT           3000  /* ms */
 
 typedef struct app_eep {
@@ -396,23 +396,39 @@ static int adcCmd(int argc, char **argv)
 
     if(CLI_IS_PARM_1("help") || argc == 1){
         printf("Usage: adc [args]\n");
-        printf("  voltages,   print all measuring voltages\n");
-        printf("  calibrate,  recalibrate adc\n");
+        printf("  chv,  print all channel voltages\n");
+        printf("  cal,  recalibrate adc\n");
         return CLI_OK;
     }
 
+    adcConversionStart(TRUE);
 
-    if(CLI_IS_PARM_1("voltages")){
-        adcConversionStart(TRUE);
-        printf(" VTHT  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_TS_EXT));
-        printf(" VDAC  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
-        printf(" VREF  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
-        printf(" VOXCO : %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC) * 2);
-        return CLI_OK;
-    }
-
-    if(CLI_IS_PARM_1("calibrate")){
+    if(CLI_IS_PARM_1("cal")){
         printf(" vref_raw  : %ld\n", adcCalibrate());
+        adcConversionStart(TRUE);
+        printf(" vref      : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("chv")){
+        printf(" VTHT  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_TS_EXT));
+        printf(" VREF  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
+        printf(" VDD   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_VDD));
+        #ifdef ENABLE_DAC
+        printf(" VDAC  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
+        #endif
+        printf(" VOXCO : %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC));
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("raw")){
+        printf(" VTHT  : %d\n", adcConversionGet(ADC_CHANNEL_TS_EXT));
+        printf(" VREF  : %d\n", adcConversionGet(ADC_CHANNEL_INTRV));
+        printf(" VDD   : %d\n", adcConversionGet(ADC_CHANNEL_VDD));
+        #ifdef ENABLE_DAC
+        printf(" VDAC  : %d\n", adcConversionGet(ADC_CHANNEL_DAC_FB));
+        #endif
+        printf(" VOXCO : %d\n", adcConversionGet(ADC_CHANNEL_OXCO_VCC));
         return CLI_OK;
     }
 
@@ -776,7 +792,9 @@ void app(void)
 
     memset(&sys, 0, sizeof(sys));
 
+    #ifdef ENABLE_EEPROM
     eepromInit(sizeof(app_eep_t));
+    #endif
 
     #ifdef ENABLE_DAC
     dacValueSet(sys.eep.ocxo_dac_cal);

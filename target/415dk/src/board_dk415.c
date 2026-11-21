@@ -262,6 +262,7 @@ void ledSet(enum led_tag tag, uint8_t state)
 #endif
 }
 
+#ifdef ENABLE_EEPROM
 /**
  * @brief Initializes eeprom data structures
  *
@@ -307,6 +308,8 @@ uint32_t eepromErase(void)
 {
     return NV_Erase();
 }
+
+#endif
 
 #ifdef ENABLE_I2C
 uint16_t i2cWrite(uint8_t addr, const uint8_t *data, uint16_t size)
