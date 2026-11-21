@@ -1029,6 +1029,9 @@ int main(void)
         case -3:
             DBG_BOARD_ERR("HSI Fail to start");
             break;
+        case -4:
+            DBG_BOARD_ERR("Bad pll multiplier");
+            break;
         default: break;
     }
 
