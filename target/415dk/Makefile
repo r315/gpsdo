@@ -6,6 +6,7 @@ BOARD  ?=BOARD_DK415
 #######################################
 # Features
 #######################################
+FEATURE_ENABLE +=ENABLE_UART2
 FEATURE_ENABLE +=ENABLE_I2C
 FEATURE_ENABLE +=ENABLE_DAC
 FEATURE_ENABLE +=ENABLE_SPI

@@ -130,12 +130,12 @@ int uart2_available(void) { return UART_Available(&uart2); }
 int uart2_read(char *buf, int len) { return UART_Read(&uart2, (uint8_t *)buf, len); }
 int uart2_write(const char *buf, int len) { return UART_Write(&uart2, (const uint8_t *)buf, len); }
 
-stdinout_t cli_serial = {
+stdinout_t serial1 = {
     .available = uart1_available,
     .read = uart1_read,
     .write = uart1_write};
 
-stdinout_t gps_serial = {
+stdinout_t serial2 = {
     .available = uart2_available,
     .read = uart2_read,
     .write = uart2_write};
@@ -967,7 +967,7 @@ int main(void)
     uart1_write("\e[2J\r", 5);
 
 #if defined(ENABLE_DEBUG)
-    dbg_init(&cli_serial);
+    dbg_init(&serial1);
     DBG_BOARD_INF("Debug started");
 #endif
 
@@ -1056,9 +1056,9 @@ int main(void)
     DBG_BOARD_INF("Fcount Initialized");
 #endif
 
-#ifdef ENABLE_GPS
+#ifdef ENABLE_UART2
     uart2.bus = UART_BUS2;
-    uart2.speed = 9600;
+    uart2.speed = 115200;
     uart2.cfg_gpio = 1;
 
     UART_Init(&uart2);

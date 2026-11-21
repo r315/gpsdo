@@ -76,7 +76,7 @@ static void ppsLedBlink(void)
 /**
  * @brief Obtain external temperature using adc and k type thermistor
  * @param
- * @return tmeprature in degre C
+ * @return temperature in degre C
  */
 static float tempRead(void)
 {
@@ -703,7 +703,7 @@ static void titleLine(char start, char mid, char end, uint8_t len)
 void app(void)
 {
     #ifdef ENABLE_CLI
-    CLI_Init("gpsdo >", &cli_serial);
+    CLI_Init("gpsdo >", &serial1);
     CLI_RegisterCommand(cli_cmds, sizeof(cli_cmds) / sizeof(cli_command_t));
     #endif
 
@@ -734,7 +734,7 @@ void app(void)
     #endif
 
     #ifdef ENABLE_GPS
-    gpsInit(&gps_serial);
+    gpsInit(&serial2);
     #endif
 
     #ifdef ENABLE_CLI

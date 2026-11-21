@@ -163,8 +163,8 @@ enum count_cfg {
 typedef float countres_t;
 
 /* Global varaiables */
-extern stdinout_t cli_serial;
-extern stdinout_t gps_serial;
+extern stdinout_t serial1;
+extern stdinout_t serial2;
 
 /* Exported functions */
 void delayMs(uint32_t ms);
