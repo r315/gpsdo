@@ -336,7 +336,7 @@ void clockSelect(enum clk_sel sel)
 void clockFrequencySet(uint32_t freq)
 {
     (void)freq;
-    mco(MCO_SCLK, MCO_DIV_16);
+    mco(MCO_HEXT, MCO_DIV_1);
 }
 
 #ifdef ENABLE_SPI

@@ -119,14 +119,14 @@ enum mco_src {
 
 enum mco_div {
     MCO_DIV_1   = 0,
-    MCO_DIV_2   = (8 << 4),
-    MCO_DIV_4   = (9 << 4),
-    MCO_DIV_8   = (10 << 4),
-    MCO_DIV_16  = (11 << 4),
-    MCO_DIV_64  = (12 << 4),
-    MCO_DIV_128 = (13 << 4),
-    MCO_DIV_256 = (14 << 4),
-    MCO_DIV_512 = (15 << 4)
+    MCO_DIV_2   = 8,
+    MCO_DIV_4   = 9,
+    MCO_DIV_8   = 10,
+    MCO_DIV_16  = 11,
+    MCO_DIV_64  = 12,
+    MCO_DIV_128 = 13,
+    MCO_DIV_256 = 14,
+    MCO_DIV_512 = 15
 };
 
 enum pps_sel {
