@@ -539,8 +539,9 @@ static int sysCmd(int argc, char **argv)
 {
     if(CLI_IS_PARM_1("help") || argc == 1){
         printf("Usage: sys [args]\n");
-        printf("  log <temp|vrefint|count> <0|1>     Log enable\n");
+        printf("  log <temp|adc|count> <0|1>   Log enable\n");
         printf("  mco <src> <div>              Main clock output 0-15 0-15\n");
+        printf("  status\n");
 
         return CLI_OK;
     }
@@ -565,7 +566,7 @@ static int sysCmd(int argc, char **argv)
             return CLI_OK;
         }
 
-        if(CLI_IS_PARM_2("vrefint")){
+        if(CLI_IS_PARM_2("adc")){
             sys.log_vref = !!(argv[3][0] == '1');
             return CLI_OK;
         }
@@ -694,6 +695,41 @@ cli_command_t cli_cmds [] = {
 };
 #endif /* ENABLE_CLI */
 
+static size_t put_u32(char *p, uint32_t v)
+{
+    char tmp[10]; size_t n = 0, i;
+    do { tmp[n++] = '0' + v % 10; v /= 10; } while (v);
+    for (i = 0; i < n; i++) p[i] = tmp[n - 1 - i];
+    return n;
+}
+
+static size_t put_i32(char *p, int32_t v)
+{
+    if (v < 0) { *p = '-'; return 1 + put_u32(p + 1, (uint32_t)(-(int64_t)v)); }
+    return put_u32(p, (uint32_t)v);
+}
+
+static int adcSerialSend(const uint8_t *channels, uint8_t count)
+{
+    #define ADC_SERIAL_MAX_CH 4
+    char buf[16 + ADC_SERIAL_MAX_CH * 12];
+    size_t len = 0;
+
+    if (!channels || !count || count > ADC_SERIAL_MAX_CH) return -1;
+
+    buf[len++] = '$';
+    len += put_u32(buf + len, millis());
+    for (uint8_t i = 0; i < count; i++) {
+        buf[len++] = ',';
+        len += put_i32(buf + len, adcVoltageGet(channels[i]));
+    }
+    buf[len++] = '\n';
+
+    serial2.write(buf, len);
+    return 0;
+}
+
+
 /**
  * @brief
  * @param start
@@ -801,7 +837,8 @@ void app(void)
             }
 
             if(sys.log_vref){
-                printf("Vrefint %ldmV", adcVoltageGet(ADC_CHANNEL_INTRV));
+                //printf("Vrefint %ldmV", adcVoltageGet(ADC_CHANNEL_INTRV));
+                adcSerialSend((const uint8_t[]){ADC_CHANNEL_INTRV, ADC_CHANNEL_VDD, ADC_CHANNEL_OXCO_VCC}, 3);
             }
             adcConversionStart(FALSE);
 #endif
