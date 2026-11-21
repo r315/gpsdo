@@ -37,6 +37,7 @@ typedef struct app_ {
 
     app_eep_t eep;
     uint32_t log_tick;
+    uint64_t up_time;
 }app_t;
 
 static app_t sys;
@@ -572,19 +573,32 @@ static int sysCmd(int argc, char **argv)
 
     if(CLI_IS_PARM_1("status")){
         float temp = tempRead();
-        printf(" OCXO Temp  : %d.%d\n", (int)temp, (int)(temp*10)%10);
-        printf(" VOXCO      : %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC) * 2);
-        printf(" VDAC OUT   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
-        printf(" ADC VREF   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
+        printf(" OCXO Temp  : %d.%d\xf8\x43\n", (int)temp, (int)(temp*10)%10);
+        //printf(" VOXCO      : %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC) * 2);
+        //printf(" VDAC OUT   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
+        //printf(" ADC VREF   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
         //printf(" VDD        : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV)); // Assemble voltage divider
+    #ifdef ENABLE_COUNT
         printf(" Last count : %lu\n", (uint32_t)count);
+    #endif
+    #ifdef ENABLE_PPS
         printf(" PPS Out    : %s\n", ppsSelectGet() == PPS_SEL_GPS ? "GPS" : "SOC");
+    #endif
         printf(" CLK Out    : %s\n", clockSelectGet() == CLK_SEL_SOC ? "SOC" : "LO");
+    #ifdef ENABLE_GPS
         printf(" GPS -> EXT : %d\n", ppsGpsOutEnGet());
+    #endif
         // DAC output % ?
         // GPS Locked / PPS available
         // PLL status
         // ADC status
+        uint32_t totalSec   = sys.up_time / 1000;
+        uint32_t totalHours = totalSec / 3600;
+        uint8_t hh = totalHours;
+        uint8_t mm = (totalSec / 60) % 60;
+        uint8_t ss = totalSec % 60;
+
+        printf("Up Time: %02d:%02d:%02d\n", hh, mm, ss);
         return CLI_OK;
     }
 
@@ -792,6 +806,7 @@ void app(void)
             adcConversionStart(FALSE);
 #endif
             sys.log_tick = millis() + SYS_LOG_TICK;
+            sys.up_time += SYS_LOG_TICK;
         }
 
 #ifdef ENABLE_CLI
