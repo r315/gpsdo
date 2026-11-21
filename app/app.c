@@ -799,9 +799,12 @@ void app(void)
 
     clockFrequencySet(10000000);
     clockSelect(CLK_SEL_SOC);
+#ifdef ENABLE_COUNT
     countGateSelect(GATE_SEL_CLKO);
+#endif
+#ifdef ENABLE_PPS
     ppsSelect(PPS_SEL_SOC);
-
+#endif
     while(1) {
 #ifdef ENABLE_PPS
         if(sys.pps_ready){
