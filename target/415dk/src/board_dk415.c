@@ -1139,6 +1139,11 @@ int main(void)
     GPIO_Write(GPS_EN_PIN, GPIO_PIN_LOW);
 #endif
 
+
+#ifdef ENABLE_IOEXPANDER
+    ioexp->init(&i2cbus);
+#endif
+
     /* Log reset reason
     // LPRSTF - bit7, Low power reset
     // WWDTRSTF - bit 6, window watchdog
