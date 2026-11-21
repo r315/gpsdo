@@ -834,35 +834,44 @@ static uint32_t adcAddChannel(uint8_t ch)
 /**
  * @brief calibrate ADC based
  * on the 1.20V internal reference
- * @return adc value for 1.2V internal reference, 0 on failure
+ * @return adc raw value for 1.2V internal reference, 0 on failure
  * */
 uint32_t adcCalibrate(void)
 {
+    // Disable adc
+    ADC1->CTRL2 &= ~ADC_CTRL2_ADON;
     // Reset adc calibration
     ADC1->CTRL2 |= ADC_CTRL2_RSTCAL;
     if(adcWaitFlag(&ADC1->CTRL2, ADC_CTRL2_RSTCAL, 0)) return 0;
-    // Start ADC calibration
+    // Config sample time
+    adcSampleTime(ADC_CHANNEL_INTRV, ADC_SMTP_55_5);
+    // Enable adc
+    ADC1->CTRL2 |= ADC_CTRL2_ADON;
+    // Start calibration
     ADC1->CTRL2 |= ADC_CTRL2_CAL;
     if(adcWaitFlag(&ADC1->CTRL2, ADC_CTRL2_CAL, 0)) return 0;
-    // Get calibration code
-    hadc.calibration_code = ADC1->RDOR;
-    // Configure single preempt conversion of internal reference
-    ADC1->JSQ = (ADC_CHANNEL_INTRV << 15);
-    // averate 16 times
+    // Configure singular regular conversion of internal reference
+    ADC1->RSQ1 = 0;
+    ADC1->RSQ3 = (ADC_CHANNEL_INTRV << 0);
+    ADC1->CTRL2 |= ADC_CR2_EXSEL_SWSTART;
+    // average 16 times
     uint32_t sum = 0;
     const uint32_t N = 16;
     for (uint32_t i = 0; i < N; i++) {
-        ADC1->STS &= ~ADC_STS_JEC;          // clear stale flag
-        ADC1->CTRL2 |= ADC_CTRL2_JSWSTR;
-        if(adcWaitFlag(&ADC1->STS, ADC_STS_JEC, ADC_STS_JEC)) return 0;
-        sum += ADC1->JDOR1;
+        ADC1->STS &= ~ADC_STS_EC;
+        ADC1->CTRL2 |= ADC_CTRL2_SWSTR;
+        if(adcWaitFlag(&ADC1->STS, ADC_STS_EC, ADC_STS_EC)) return 0;
+        sum += ADC1->RDOR;
     }
     uint32_t vref_raw = sum / N;
     // Plausibility only: VDDA roughly 2.0 V .. 3.6 V
-    if (vref_raw < 1365 || vref_raw > 2457) return 0;
+    //if (vref_raw < 1365 || vref_raw > 2457)
+    if (vref_raw < 1450 || vref_raw > 1530)
+        return 0;
     // VDDA in mV (full precision), then derive whatever you need
     //hadc.vdda_mv = (1200UL * 4095UL + vref_raw / 2) / vref_raw;
     hadc.vref_raw = vref_raw;
+
     return vref_raw;
 }
 
@@ -878,27 +887,24 @@ static uint32_t adcInit(void)
     GPIO_Config(PA_4, GPI_ANALOG);
     GPIO_Config(PA_5, GPI_ANALOG);
     GPIO_Config(PA_6, GPI_ANALOG);
+    GPIO_Config(PB_0, GPI_ANALOG);
 
-    RCC->APB2EN |= RCC_APB2EN_ADC1EN; // Enable and reset ADC1
+    /* Enable and reset ADC1 */
+    RCC->APB2EN |= RCC_APB2EN_ADC1EN;
     RCC->APB2RST |= RCC_APB2EN_ADC1EN;
     RCC->APB2RST &= ~RCC_APB2EN_ADC1EN;
+    /* Set ADC clock to 18.5MHz (assuming PCLK2 75MHz) */
+    //RCC->CFG = (RCC->CFG & ~RCC_CFG_ADCPSC) | RCC_CFG_ADCPSC_0;
     /* Configure ADC for software trigger */
-    ADC1->CTRL2 = ADC_CR2_JEXSEL_JSWSTART |
-                  ADC_CTRL2_ADON;
-    delayMs(20);
-    /* Configure Sample time to maximum */
-    adcSampleTime(ADC_SEQ_4, 7);
-    adcSampleTime(ADC_SEQ_3, 7);
-    adcSampleTime(ADC_SEQ_2, 7);
-    adcSampleTime(ADC_SEQ_1, 7);
+    ADC1->CTRL2 = ADC_CR2_JEXSEL_JSWSTART;
     // wake up Vrefint
     ADC1->CTRL2 |= ADC_CTRL2_TSREF;
-    // Perform start up calibration
-    if(!adcCalibrate()){
-        return 0;
-    }
     /* Configure channel sequence scan */
     ADC1->CTRL1 |= ADC_CTRL1_SCN;
+    hadc.nch = 0;
+    return 1;
+}
+
 uint32_t adcInitChannel(const uint8_t *list, uint8_t size)
 {
     for(uint8_t i = 0; i < size; i++){
@@ -963,7 +969,11 @@ int32_t adcVoltageGet(uint8_t ch)
 {
     uint32_t raw = adcConversionGet(ch);
     // raw * 1200 / vref_raw, rounded. Max 4095*1200 ≈ 4.9M, no overflow
-    return (int32_t)((raw * ADC_INTRV_VALUE + hadc.vref_raw / 2) / hadc.vref_raw);
+    raw = (raw * ADC_INTRV_VALUE + hadc.vref_raw / 2) / hadc.vref_raw;
+    if(ch == ADC_CHANNEL_OXCO_VCC || ch == ADC_CHANNEL_VDD){
+        raw = raw << 1;
+    }
+    return (int32_t)raw;
 }
 #endif
 
@@ -1070,8 +1080,17 @@ int main(void)
 #endif
 
 #ifdef ENABLE_ADC
-    if(adcInit()){
-        DBG_BOARD_INF("ADC Initialized");
+    adcInit();
+    adcInitChannel(adc_ch_list, sizeof adc_ch_list);
+    uint16_t cal = adcCalibrate();
+    if(cal){
+        DBG_BOARD_INF("ADC Initialized: %d", cal);
+        /**
+         * Remove offset, dont know were this offset is being generated
+         * Surelly this will change if future just becase...
+         * */
+        ADC1->JOFS4 = 124;
+        ADC1->JOFS2 = 124;
     }else{
         DBG_BOARD_ERR("ADC Fail");
     }
