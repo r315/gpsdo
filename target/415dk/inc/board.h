@@ -198,7 +198,6 @@ uint8_t adcConversionStart(uint8_t wait);
 uint16_t adcConversionGet(uint8_t ch);
 int32_t adcVoltageGet(uint8_t ch);
 uint32_t adcCalibrate(void);
-uint32_t adcInitChannel(const uint8_t *list, uint8_t size);
 #endif
 
 #ifdef ENABLE_PPS

@@ -110,7 +110,6 @@ enum adc_smtp {
 
 typedef struct adc {
     uint32_t vref_raw;
-    uint8_t nch;    // Number of configured channels
 } adc_t;
 
 static uint32_t systicks;
@@ -164,8 +163,6 @@ static i2cbus_t i2cbus;
 
 #ifdef ENABLE_ADC
 static adc_t hadc;
-// Order of list is associated with data register
-static const uint8_t adc_ch_list[] = {ADC_CHANNEL_INTRV, ADC_CHANNEL_OXCO_VCC, ADC_CHANNEL_TS_EXT, ADC_CHANNEL_VDD};
 #endif
 
 #ifdef ENABLE_IOEXPANDER
@@ -789,7 +786,7 @@ static uint32_t adcWaitFlag(volatile uint32_t *reg, uint32_t flag, uint32_t mask
  * @brief Configure sample time for one adc channel
  *
  * */
-static void adcSampleTime(uint16_t ch, enum adc_smtp time)
+static void adcSampleTime(uint8_t ch, enum adc_smtp time)
 {
     uint32_t shift;
     __IO uint32_t *smpt;
@@ -810,28 +807,33 @@ static void adcSampleTime(uint16_t ch, enum adc_smtp time)
 }
 
 /**
- * @brief
+ * @brief Add analog channel to preemptive conversion sequence
  *
- * @param ch
- * @return 0 on success
+ * @param ch    Number of analog channel 0..17
+ * @param idx   Index on conversion sequence 0..3
  */
-static uint32_t adcAddChannel(uint8_t ch)
+static void  adcAddChannel(uint8_t channel, uint8_t idx)
 {
-    if(hadc.nch == 4){
-        // is full
-        return 1;
-    }
-
     /* Using preemptive channels due to dedicated result register*/
     uint32_t temp = ADC1->JSQ;
-    uint8_t shift = (hadc.nch * 5);
+    uint8_t shift = (idx * 5);
     uint8_t mask = (0x1f << shift);
+    uint8_t len = (temp >> 20) & 3;
 
-    temp = (temp & ~((3 << 20) | mask)) | (ch << shift);
-    ADC1->JSQ = temp | ((hadc.nch & 3) << 20);
-    hadc.nch++;
+    if(len == 3){
+        return;
+    }
 
-    return 0;
+    idx &= 3;
+    channel &= 0x1f;
+    // Clear len and channel fields
+    temp = (temp & ~((3 << 20) | mask));
+
+    if(idx > len){
+        len = idx;
+    }
+    // Comfigure channel and len
+    ADC1->JSQ = temp | (len << 20) | (channel << shift);;
 }
 
 /**
@@ -856,7 +858,6 @@ uint32_t adcCalibrate(void)
     // Configure singular regular conversion of internal reference
     ADC1->RSQ1 = 0;
     ADC1->RSQ3 = (ADC_CHANNEL_INTRV << 0);
-    ADC1->CTRL2 |= ADC_CR2_EXSEL_SWSTART;
     // average 16 times
     uint32_t sum = 0;
     const uint32_t N = 16;
@@ -899,33 +900,47 @@ static uint32_t adcInit(void)
     /* Set ADC clock to 18.5MHz (assuming PCLK2 75MHz) */
     //RCC->CFG = (RCC->CFG & ~RCC_CFG_ADCPSC) | RCC_CFG_ADCPSC_0;
     /* Configure ADC for software trigger */
-    ADC1->CTRL2 = ADC_CR2_JEXSEL_JSWSTART;
+    ADC1->CTRL2 = ADC_CR2_JEXSEL_JSWSTART | ADC_CR2_EXSEL_SWSTART;
     // wake up Vrefint
     ADC1->CTRL2 |= ADC_CTRL2_TSREF;
     /* Configure channel sequence scan */
     ADC1->CTRL1 |= ADC_CTRL1_SCN;
-    hadc.nch = 0;
     return 1;
 }
 
-uint32_t adcInitChannel(const uint8_t *list, uint8_t size)
+/**
+ * @brief Initialize analog channel by setting conversion
+ * sample time and adding it to conversion sequence.
+ *
+ * NOTE: Floating configured channel will interfere with other
+ * channels on sequence
+ *
+ * @param channel
+ * @param idx
+ * @return
+ */
+uint32_t adcInitChannel(uint8_t channel, uint8_t idx)
 {
-    for(uint8_t i = 0; i < size; i++){
-        /* Configure Sample time to aprox RAIN ~10K */
-        adcSampleTime(list[i], ADC_SMTP_239_5);
-        if(adcAddChannel(list[i])) return 0;
-        if(list[i] < 10){
-            GPIO_Config((list[i] < 8) ? PA_0 + list[i] : PB_0 + (list[i] & 7), GPI_ANALOG);
-        }
+    if(channel > 17){
+        return 1;
     }
-    return 1;
+    /* Configure Sample time to aprox RAIN ~10K */
+    adcSampleTime(channel, ADC_SMTP_239_5);
+    // Add channel to sequence with index
+    adcAddChannel(channel, idx);
+    // If external AIN channel, configure io pin
+    if(channel < 10){
+        GPIO_Config((channel < 8) ? PA_0 + channel : PB_0 + (channel & 7), GPI_ANALOG);
+    }
+
+    return 0;
 }
 
 /**
  * @brief   Start preemptive channels
  * conversion.
  * @param wait  0: returns immediately
- *              1: Block untileconversion is done os timeout
+ *              1: Block untile conversion is done or timeout
  *
  * @return 1: if wait is 0 signaling ok
  *            or conversion is done if wait is 1
@@ -934,27 +949,32 @@ uint32_t adcInitChannel(const uint8_t *list, uint8_t size)
 uint8_t adcConversionStart(uint8_t wait)
 {
     ADC1->STS = 0;
-    ADC1->CTRL2 |= ADC_CTRL2_JSWSTR;
+    ADC1->CTRL2 |= ADC_CTRL2_JSWSTR | ADC_CTRL2_SWSTR;
 
     return wait ? !adcWaitFlag(&ADC1->STS, ADC_STS_JEC, ADC_STS_JEC) : 1;
 }
 
 /**
- * @brief
- * @param ch
- * @return
+ * @brief   Get raw conversion data for a given
+ * channel
+ *
+ * @param ch    Analog channel
+ * @return      Channel raw data, 0xFFFF if
+ *              conversion is not ready
  */
 uint16_t adcConversionGet(uint8_t ch)
 {
     if(ADC1->STS & ADC_STS_JEC){
         switch(ch){
         case ADC_CHANNEL_INTRV:
-            return ADC1->JDOR1;
+            return ADC1->RDOR;
         case ADC_CHANNEL_OXCO_VCC:
-            return ADC1->JDOR2;
+            return ADC1->JDOR1;
         case ADC_CHANNEL_TS_EXT:
-            return ADC1->JDOR3;
+            return ADC1->JDOR2;
         case ADC_CHANNEL_VDD:
+            return ADC1->JDOR3;
+        case ADC_CHANNEL_DAC_FB:
             return ADC1->JDOR4;
         default: break;
         }
@@ -964,15 +984,20 @@ uint16_t adcConversionGet(uint8_t ch)
 }
 
 /**
- * @brief
- * @param ch
- * @return
+ * @brief Get voltage of a given
+ * channel. Channels with voltage dividers
+ * are considered and value adjusted
+ *
+ * @param ch    Analog channel
+ *
+ * @return      Channel voltage in mV
  */
 int32_t adcVoltageGet(uint8_t ch)
 {
     uint32_t raw = adcConversionGet(ch);
     // raw * 1200 / vref_raw, rounded. Max 4095*1200 ≈ 4.9M, no overflow
     raw = (raw * ADC_INTRV_VALUE + hadc.vref_raw / 2) / hadc.vref_raw;
+    // Adjust value to knonw channels with voltage divider
     if(ch == ADC_CHANNEL_OXCO_VCC || ch == ADC_CHANNEL_VDD){
         raw = raw << 1;
     }
@@ -1084,16 +1109,16 @@ int main(void)
 
 #ifdef ENABLE_ADC
     adcInit();
-    adcInitChannel(adc_ch_list, sizeof adc_ch_list);
+
+    adcInitChannel(ADC_CHANNEL_OXCO_VCC, 0);
+    adcInitChannel(ADC_CHANNEL_TS_EXT, 1);
+    adcInitChannel(ADC_CHANNEL_VDD, 2);
+    adcInitChannel(ADC_CHANNEL_DAC_FB, 3);
+
     uint16_t cal = adcCalibrate();
+
     if(cal){
         DBG_BOARD_INF("ADC Initialized: %d", cal);
-        /**
-         * Remove offset, dont know were this offset is being generated
-         * Surelly this will change if future just becase...
-         * */
-        ADC1->JOFS4 = 124;
-        ADC1->JOFS2 = 124;
     }else{
         DBG_BOARD_ERR("ADC Fail");
     }
