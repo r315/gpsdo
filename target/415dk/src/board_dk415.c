@@ -1154,7 +1154,7 @@ int main(void)
     DBG_BOARD_INF("Fcount Initialized");
 #endif
 
-#ifdef ENABLE_UART2
+#ifdef ENABLE_SERIAL2
     uart2.bus = UART_BUS2;
     uart2.speed = 115200;
     uart2.cfg_gpio = 1;
