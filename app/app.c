@@ -30,6 +30,7 @@ typedef struct app_state {
     uint32_t log_pps     : 1;
     uint32_t log_vocxo   : 1;
     uint32_t count_ready : 1;
+    uint32_t count_mode  : 1;
     uint32_t pps_ready   : 1;
     uint32_t ocxo_ready  : 1;
     uint32_t gps_fix     : 1;
@@ -388,8 +389,8 @@ static int countCmd(int argc, char **argv)
         printf("Usage: count [args]\n");
         printf("  start\n");
         printf("  stop\n");
-        printf("  mode <0|1>, 0: Reciprocal, 1: Direct\n");
-        printf("  src <0|1>\n");
+        printf("  mode <0|1>,\t0: Reciprocal, 1: Direct\n");
+        printf("  src <0|1>,\t0: CLK_OUT, 1: CLK_IN\n");
         return CLI_OK;
     }
 
@@ -405,7 +406,8 @@ static int countCmd(int argc, char **argv)
     }
 
     if(CLI_IS_PARM_1("mode")){
-        countConfig(argv[2][0] == '1' ?
+        sys.count_mode = !!(argv[2][0] == '1');
+        countConfig(sys.count_mode ?
             COUNT_CFG_DIRECT : COUNT_CFG_RECIPROCAL);
         return CLI_OK;
     }
@@ -578,7 +580,7 @@ static int sysCmd(int argc, char **argv)
         //printf(" ADC VREF   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
         //printf(" VDD        : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV)); // Assemble voltage divider
     #ifdef ENABLE_COUNT
-        printf(" Last count : %lu\n", (uint32_t)count);
+        printf(" Last count : %lu\n", count.integer);
     #endif
     #ifdef ENABLE_PPS
         printf(" PPS Out    : %s\n", ppsSelectGet() == PPS_SEL_GPS ? "GPS" : "SOC");
@@ -831,9 +833,11 @@ void app(void)
 
 #ifdef ENABLE_COUNT
         if(sys.count_ready){
-            int int_part = (int)count;
-            int frac_part = (int)((count - int_part) * 1000);
-            printf("\r%d.%03d ", int_part, frac_part);
+            if(sys.count_mode){
+                int int_part = count.integer;
+                int frac_part = (int)((count.integer - int_part) * 1000);
+                printf("\r%d.%03d ", int_part, frac_part);
+            }
             sys.count_ready = FALSE;
         }
 #endif

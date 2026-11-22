@@ -154,7 +154,10 @@ enum count_cfg {
     COUNT_CFG_DIRECT
 };
 
-typedef float countres_t;
+typedef union{
+    uint32_t integer;
+    float fp;
+} countres_t;
 
 /* Global varaiables */
 extern stdinout_t serial1;

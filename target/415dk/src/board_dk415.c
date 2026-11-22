@@ -1211,19 +1211,23 @@ void SysTick_Handler(void)
 }
 
 #if ENABLE_COUNT
+// Direct count
 void TMR2_GLOBAL_IRQHandler(void)
 {
-    static countres_t count_last_cap;
+    static uint32_t count_last_cap;
     uint32_t Nx = COUNTER_A->CC2;
     COUNTER_A->STS = 0;
-    counterHandler(Nx - count_last_cap);
+    counterHandler((countres_t)(Nx - count_last_cap));
     count_last_cap = Nx;
 }
 
+// Reciprocal count
 void TMR1_OV_TMR10_IRQHandler(void)
 {
-    countres_t Ns = COUNTER_A->CNT;
-    countres_t Nx = (COUNTER_B_MSB->CNT << 16) | COUNTER_B_LSB->CNT;
+    countres_t Ns, Nx, count;
+
+    Ns.fp = COUNTER_A->CNT;
+    Nx.fp = (COUNTER_B_MSB->CNT << 16) | COUNTER_B_LSB->CNT;
 
     /**
      * fx = Nx/Ns * Fs
@@ -1232,7 +1236,7 @@ void TMR1_OV_TMR10_IRQHandler(void)
      *
      */
 
-    countres_t count = Nx/Ns * 10000000UL;
+    count.fp = Nx.fp/Ns.fp * 10000000UL;
 
     // Reset timers
     COUNTER_A->EVEG = TMR_EVEG_UEVG;
