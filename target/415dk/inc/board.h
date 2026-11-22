@@ -131,9 +131,7 @@ enum mco_div {
 
 enum pps_sel {
     PPS_SEL_SOC = 0,
-    PPS_SEL_GPS,
-    PPS_GPS_OUT_EN,
-    PPS_CPS_OUT_DIS
+    PPS_SEL_GPS
 };
 
 enum clk_sel {
@@ -146,9 +144,9 @@ enum gate_sel {
     GATE_SEL_EXT
 };
 
-enum count_sel {
-    COUNT_SEL_OUT = 0,
-    COUNT_SEL_EXT
+enum pps_test {
+    PPS_TEST_OFF = 0,
+    PPS_TEST_ON
 };
 
 enum count_cfg {
@@ -207,6 +205,7 @@ void ppsPulseSet(uint16_t unit);
 void ppsInt(void (*cb)(void));
 enum pps_sel ppsSelectGet(void);
 uint8_t ppsGpsOutEnGet(void);
+void ppsTest(enum pps_test en);
 #endif
 
 #ifdef ENABLE_GPS

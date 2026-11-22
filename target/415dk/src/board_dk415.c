@@ -615,8 +615,8 @@ static uint32_t ppsInit(void)
     GPIO_Config(PC_13, GPO_MS_AF);
     #else
     /**
-     * Generate PPS derived from
-     * cpu clock.
+     * Generate PPS signal derived from cpu clock
+     * and interrupt on pps input.
      * To study, as cpu clock is generated from pll
      * does this introduces jitter?
      */
@@ -627,20 +627,21 @@ static uint32_t ppsInit(void)
     TIMER_PPS->DIV = (CLOCK_Get(CLOCK_CLK4) / 10000UL) - 1;
     // Div again by 10000 for 1Hz
     TIMER_PPS->AR = 10000 - 1;
-    // Use PWM mode A for pps generation, capture pps input
+    // Generate PPS with PWM mode A, capture pps input
     TIMER_PPS->CCM1 = TMR_CCM1_C2OCTRL_PWMA |
                       TMR_CCM1_C1C_C1IFP1;
     // Slave mode: Start on trigger (Rising edge on PA2)
-    TIMER_PPS->SMC = TMR_SMC_SMSEL_TRG |
-                     TMR_SMC_TRGSEL_C1IF1;
+    //TIMER_PPS->SMC = TMR_SMC_SMSEL_TRG |
+    //                 TMR_SMC_TRGSEL_C1IF1;
     // Set 50% duty
     TIMER_PPS->CC2 = TIMER_PPS->AR >> 1;
-    // Enable channel for pps output and pps input interrupt
+    // Enable channels
     TIMER_PPS->CCE = TMR_CCE_C2EN | TMR_CCE_C1EN;
     // Enable timer
     TIMER_PPS->CTRL1 = TMR_CTRL1_CNTEN;
-    // Config output pins
+    // Config output pin
     GPIO_Config(PA_3, GPO_HS_AF);
+    // Config input pin
     GPIO_Config(PA_2, GPI_PD);
     #endif /* ENABLE_PPS_RTC */
     return 1;
@@ -707,11 +708,16 @@ void ppsInt(void (*cb)(void))
  */
 void ppsSelect(enum pps_sel sel)
 {
-    if(sel < PPS_GPS_OUT_EN){
-        GPIO_Write(PPS_SEL_PIN, sel);
-    }else{
-        GPIO_Write(GPS_OUT_EN_PIN, sel - PPS_GPS_OUT_EN);
-    }
+    GPIO_Write(PPS_SEL_PIN, sel & 1);
+}
+
+/**
+ * @brief Enable/disable GPS pps to EXT_IN connetor
+ * @param
+ */
+void ppsTest(enum pps_test en)
+{
+    GPIO_Write(GPS_OUT_EN_PIN, en & 1);
 }
 
 enum pps_sel ppsSelectGet(void)

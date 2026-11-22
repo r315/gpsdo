@@ -490,10 +490,10 @@ static int ppsCmd(int argc, char **argv)
 {
     if(CLI_IS_PARM_1("help") || argc == 1){
         printf("Usage: pps [args]\n");
+        printf("  src <0|1>,\t0: PPS_SOC, 1: PPS_GPS\n");
         printf("  sync          Sync pps with external pps\n");
-        printf("  pulse <val>   pulse width in units of 100us\n");
-        printf("  int <0|1>     attach interrupt to pps\n");
-        printf("  src <0|1>\n");
+        printf("  pulse <val>   pulse in 100us units 0..9999\n");
+        //printf("  int <0|1>     attach interrupt to pps\n");
         return CLI_OK;
     }
 
@@ -505,18 +505,20 @@ static int ppsCmd(int argc, char **argv)
     if(CLI_IS_PARM_1("pulse")){
         int32_t unit;
         if(CLI_GET_INT_PARM(2, unit)){
-            ppsPulseSet(unit);
+            if(unit < 10000){
+                ppsPulseSet(unit);
+                return CLI_OK;
+            }
         }
-        return CLI_OK;
     }
 
-    if(CLI_IS_PARM_1("int")){
-        ppsInt((argv[2][0] == '1') ? ppsHandler : NULL);
-        return CLI_OK;
-    }
+    //if(CLI_IS_PARM_1("int")){
+    //    ppsInt((argv[2][0] == '1') ? ppsHandler : NULL);
+    //    return CLI_OK;
+    //}
 
     if(CLI_IS_PARM_1("src")){
-        ppsSelect(argv[2][0] - '0');
+        ppsSelect((argv[2][0] == '0') ? PPS_SEL_SOC : PPS_SEL_GPS);
         return CLI_OK;
     }
 
@@ -606,7 +608,8 @@ static int testCmd(int argc, char **argv)
 {
     if(CLI_IS_PARM_1("help") || argc == 1){
         printf("Usage: test [args]\n");
-        printf("  leds,     Cycle all leds\n");
+        printf("  leds,      Cycle all leds\n");
+        printf("  pps <0|1>, Route PPS_GPS to EXT_IN\n");
         return CLI_OK;
     }
 
@@ -619,6 +622,11 @@ static int testCmd(int argc, char **argv)
         }
         return CLI_OK;
     }
+
+    if(CLI_IS_PARM_1("pps")){
+        ppsTest((argv[2][0] == '0') ? PPS_TEST_OFF : PPS_TEST_ON);
+    }
+
     // ADC
     // DAC
     return CLI_BAD_PARAM;
