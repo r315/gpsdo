@@ -221,6 +221,8 @@ void clockFrequencySet(uint32_t freq);
 #ifdef ENABLE_TERMISTOR
 #endif
 
+char revisionGet(void);
+
 #ifdef __cplusplus
 }
 #endif

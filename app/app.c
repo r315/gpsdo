@@ -427,20 +427,20 @@ static int dacCmd(int argc, char **argv)
 {
     int32_t val;
 
-    if(argc == 1){
-        printf("%d\n", dacValueGet());
-    }
-
-    if(!strcmp("help", argv[1])){
+    if(!strcmp("help", argv[1]) || argc == 1){
         printf("Usage: dac [args]\n");
         printf("\tNo args for current duty value\n");
-        printf("\tset    set duty cycle 0-4095\n");
-        printf("\ttrim   Enter trim mode, +,-,r,q keys\n\n");
+        printf("\tset <val>,\tset duty cycle 0-4095\n");
+        printf("\ttrim <+|-|r|q>, Enter trim mode\n\n");
+
+        printf("Val: %d\n", dacValueGet());
+        return CLI_OK;
     }
 
     if(!strcmp("set", argv[1])){
         if(CLI_Ia2i(argv[2], &val)){
             dacValueSet(val);
+            return CLI_OK;
         }
     }
 
@@ -458,8 +458,11 @@ static int dacCmd(int argc, char **argv)
             }
             dacValueSet(val);
         }while(c != 'q');
+
+        return CLI_OK;
     }
-    return CLI_OK;
+
+    return CLI_BAD_PARAM;
 }
 #endif
 
@@ -774,6 +777,7 @@ void app(void)
     putchar('\n');
     printf("\xba gpsdo %s                           \xba\n", VERSION);
     printf("\xba core speed\t%3dMHz                   \xba\n", (uint16_t)(clocks.cpu/1000000UL));
+    printf("\xba revision\t %c                       \xba\n", revisionGet());
     printf("\xba pclk1 \t%3dMHz                   \xba\n", (uint16_t)(clocks.clk1/1000000UL));
     printf("\xba pclk2 \t%3dMHz                   \xba\n", (uint16_t)(clocks.clk2/1000000UL));
     printf("\xba adcclk\t%3dMHz                   \xba\n", (uint16_t)(clocks.clk3/1000000UL));
@@ -788,7 +792,7 @@ void app(void)
     #endif
 
     #ifdef ENABLE_DAC
-    dacValueSet(sys.eep.ocxo_dac_cal);
+    dacValueSet(2603); //sys.eep.ocxo_dac_cal);
     dacEnable(1);
     #endif
 
@@ -856,7 +860,7 @@ void app(void)
                     ADC_CHANNEL_INTRV,
                     ADC_CHANNEL_VDD,
                     ADC_CHANNEL_OXCO_VCC,
-                    ADC_CHANNEL_TS_EXT
+                    ADC_CHANNEL_DAC_FB
                 }, 4);
             }
             adcConversionStart(FALSE);

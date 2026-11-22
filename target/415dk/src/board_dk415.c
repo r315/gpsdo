@@ -756,7 +756,12 @@ static void dacInit(void)
 
 void dacEnable(uint8_t en)
 {
-    GPIO_Config(PA_7, en ? (GPIO_REMAP_PA7_TMR11_CH1 | GPO_HS_AF) : GPI_FLOAT);
+    /** PA7 on rev B does not work */
+    if(revisionGet() == 'B'){
+        GPIO_Config(PB_9, en ?  GPO_MS_AF : GPI_FLOAT);
+    }else{
+        GPIO_Config(PA_7, en ? (GPIO_REMAP_PA7_TMR11_CH1 | GPO_HS_AF) : GPI_FLOAT);
+    }
 }
 
 uint16_t dacValueGet()
@@ -1018,9 +1023,16 @@ int32_t adcVoltageGet(uint8_t ch)
  */
 void gpsEnableSet(uint8_t en)
 {
-    GPIO_Write(GPS_EN_PIN, en);
+    if(revisionGet() != 'B')
+        GPIO_Write(GPS_EN_PIN, en);
 }
 #endif
+
+char revisionGet(void)
+{
+    uint8_t rev = (DCI->UID[2] >> 12);
+    return 'A' + (rev & 7);
+}
 
 int main(void)
 {
