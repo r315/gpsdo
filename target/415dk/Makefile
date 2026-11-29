@@ -230,16 +230,8 @@ $(BUILD_DIR)/$(TARGET).jlink: $(BUILD_DIR)/$(TARGET).bin
 	@echo "r" >> $@
 	@echo "q" >> $@
 
-program-stlink: $(BUILD_DIR)/$(TARGET).cfg $(BUILD_DIR)/$(TARGET).elf
-	$(VERBOSE)openocd -f $(BUILD_DIR)/$(TARGET).cfg -c "program $(BUILD_DIR)/$(TARGET).elf verify reset exit"
-
-$(BUILD_DIR)/$(TARGET).cfg:
-	@echo "Creating openocd configuration file"
-	@echo "source [find interface/stlink.cfg]" > $@
-	@echo "transport select hla_swd" >> $@
-	@echo "source [find target/gd32e23x.cfg]" >> $@
-	@echo "adapter speed 4000" >> $@
-#ERASE_CMD =openocd -f $(PRG_CFG) -c "init" -c "halt" -c "stm32f1x unlock 0" -c "stm32f1x mass_erase 0" -c "exit"
+program-stlink: $(BUILD_DIR)/$(TARGET).elf
+	$(VERBOSE)openocd -f interface/stlink.cfg -f target/artery/at32f4x.cfg -c "program $(BUILD_DIR)/$(TARGET).elf verify reset exit"
 
 test:
 #@echo $(VERSION)
