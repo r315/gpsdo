@@ -97,11 +97,11 @@ extern "C" {
 enum led_tag{
     LED_LOCK = 0,
     LED_ALM,
-    LED_PPS_RGB,
     LED_PPS_R,
     LED_PPS_G,
     LED_PPS_B,
-    LED_ALL
+    LED_ALL,
+    LED_PPS_RGB
 };
 
 enum mco_src {
@@ -164,8 +164,6 @@ extern stdinout_t serial1;
 extern stdinout_t serial2;
 
 /* Exported functions */
-void delayMs(uint32_t ms);
-uint32_t millis(void);
 /* EEPROM API */
 uint8_t* eepromInit(uint16_t size);
 uint32_t eepromWrite(uint16_t offset, const uint8_t *data, uint32_t count);
@@ -221,6 +219,7 @@ void clockFrequencySet(uint32_t freq);
 #ifdef ENABLE_TERMISTOR
 #endif
 
+void serial1SetRxCb(void(*cb)(uint8_t));
 char revisionGet(void);
 
 #ifdef __cplusplus

@@ -37,6 +37,7 @@ DRIVER_COMPONENT_PATH =$(LIBEMB_PATH)/component
 CMSIS_PATH 		=$(LIBEMB_PATH)/CMSIS
 
 MIDDLEWARE_PATH =../../Middlewares
+FREERTOS_PATH =$(MIDDLEWARE_PATH)/FreeRTOS
 
 #######################################
 # Includes
@@ -53,6 +54,8 @@ $(DRIVER_COMPONENT_PATH) \
 $(LIB_MULTIPROTOCOL_PATH) \
 $(APP_PATH) \
 $(MIDDLEWARE_PATH)/cli-simple \
+$(FREERTOS_PATH)/include \
+$(FREERTOS_PATH)/portable/GCC/ARM_CM3 \
 
 AS_INCLUDES =\
 
@@ -72,12 +75,20 @@ $(DRIVER_PATH)/wdt/wdt_at32f4xx.c \
 $(DRIVER_PATH)/dma/dma_at32f4xx.c \
 #$(DRIVER_PATH)/flash/fls_at32f4xx.c \
 
+FREERTOS = \
+$(FREERTOS_PATH)/tasks.c \
+$(FREERTOS_PATH)/queue.c \
+$(FREERTOS_PATH)/list.c \
+$(FREERTOS_PATH)/timers.c \
+$(FREERTOS_PATH)/portable/GCC/ARM_CM3/port.c \
+$(FREERTOS_PATH)/portable/MemMang/heap_4.c \
+
 LIB_SOURCES = \
 $(APP_PATH)/syscalls.c \
 $(LIBEMB_PATH)/lib/src/debug.c \
 $(LIBEMB_PATH)/lib/src/strfunc.c \
 $(LIBEMB_PATH)/lib/src/stimer.c \
-#$(LIBEMB_PATH)/lib/src/fifo.c \
+$(FREERTOS) \
 
 APP_SOURCES = \
 $(APP_PATH)/app.c \
@@ -127,6 +138,7 @@ $(FEATURE_ENABLE) \
 HSE_VALUE=10000000UL \
 $(VERSION) \
 "UNUSED(__X)=(void)__X" \
+UART_RX_MODE=UART_MODE_INT \
 
 #######################################
 # CFLAGS

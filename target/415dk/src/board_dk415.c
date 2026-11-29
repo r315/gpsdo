@@ -11,6 +11,8 @@
 #include "clock.h"
 #include "io_expander.h"
 #include "io_expander/pca9538.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
 #ifdef ENABLE_DEBUG_BOARD
 #define DBG_TAG "BOARD : "
@@ -112,8 +114,6 @@ typedef struct adc {
     uint32_t vref_raw;
 } adc_t;
 
-static uint32_t systicks;
-
 #ifdef ENABLE_FLS_EEPROM
 extern uint32_t _seeprom, _eeeprom; // declared on linker script
 static uint8_t eep_buf[EEPROM_BUF_SIZE];
@@ -132,7 +132,10 @@ static nvdata_t fls_eep = {
 static serialbus_t uart1;
 static serialbus_t uart2;
 
+extern void UART_SetRxCb(serialbus_t *serialbus, void (*cb)(uint8_t));
+
 int uart1_available(void) { return UART_Available(&uart1); }
+void serial1SetRxCb(void(*cb)(uint8_t)){UART_SetRxCb(&uart1, cb);}
 int uart1_read(char *buf, int len) { return UART_Read(&uart1, (uint8_t *)buf, len); }
 int uart1_write(const char *buf, int len) { return UART_Write(&uart1, (const uint8_t *)buf, len); }
 int uart2_available(void) { return UART_Available(&uart2); }
@@ -172,31 +175,6 @@ static ioexp_t *ioexp = &pca9538_ioexp;
 #ifdef ENABLE_PPS
 static void (*ppsHandler)(void);
 #endif
-/**
- * @brief Initialyze system time bases
- * */
-static void systicksInit(void)
-{
-    /** 1ms time base using cortex-M systick
-     * for software timers
-     */
-    systicks = 0;
-    SysTick_Config(CLOCK_Get(CLOCK_CPU) / 1000);
-    NVIC_EnableIRQ(SysTick_IRQn);
-}
-
-uint32_t millis(void)
-{
-    return systicks;
-}
-
-void delayMs(uint32_t ms)
-{
-    uint32_t timeout = systicks + ms;
-    while (systicks < timeout)
-    {
-    }
-}
 
 void mco(enum mco_src src, enum mco_div div)
 {
@@ -587,7 +565,7 @@ static uint32_t ppsInit(void)
     RCC->BDC |= RCC_BDC_LSEEN | RCC_BDC_LSEBYPS;
 
     do{
-        delayMs(50);
+        asm ("nop");
         if(!(--retry)){
             return 0;
         }
@@ -1091,9 +1069,6 @@ int main(void)
         default: break;
     }
 
-    systicksInit();
-    DBG_BOARD_INF("Systick started");
-
 #ifdef ENABLE_BUZZER
     tone_pwm_init_t tone_init;
     tone_init.ch = BUZ_TIM_CH;
@@ -1206,9 +1181,24 @@ int main(void)
     GPIO_Config(CLK_SEL_PIN, GPO_LS);
     GPIO_Config(CNT_SEL_PIN, GPO_LS);
 
-    extern void app(void);
+    SCB->VTOR = FLASH_BASE;
 
-    app();
+    NVIC_SetPriorityGrouping(0);
+    NVIC_SetPriority(USART1_IRQn, 15);
+    NVIC_SetPriority(TMR2_GLOBAL_IRQn, 15);
+    NVIC_SetPriority(TMR1_BRK_TMR9_IRQn, 15);
+    NVIC_SetPriority(TMR1_OV_TMR10_IRQn, 15);
+
+    extern void app(void*);
+
+    xTaskCreate(app,
+                "app",
+                configMINIMAL_STACK_SIZE,
+                NULL,
+                0,      // Lowest priority
+                NULL);
+
+    vTaskStartScheduler();
 
     return 0;
 }
@@ -1216,11 +1206,6 @@ int main(void)
 /**
  * Interrupt handlers
  */
-
-void SysTick_Handler(void)
-{
-    systicks++;
-}
 
 #if ENABLE_COUNT
 // Direct count

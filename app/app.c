@@ -9,6 +9,10 @@
 #include "clock_gen.h"
 #include "wdt.h"
 #include "clock.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
+#include "semphr.h"
 
 #ifndef VERSION
 #define VERSION "vx.x.x"
@@ -16,6 +20,21 @@
 
 #define SYS_LOG_TICK          100   /* ms */
 #define WDT_TIMEOUT           3000  /* ms */
+
+enum sys_evt {
+    SYS_EVT_PPS,
+    SYS_EVT_COUNT,
+    SYS_EVT_OCXO,
+    SYS_EVT_GPS,
+};
+
+typedef struct app_tsk {
+    TaskFunction_t pxTaskCode;
+    const char * const pcName;
+    const configSTACK_DEPTH_TYPE uxStackDepth;
+    void * const pvParameters;
+    UBaseType_t uxPriority;
+}app_tsk_t;
 
 typedef struct app_eep {
     uint32_t gps_serial_speed;
@@ -29,16 +48,15 @@ typedef struct app_state {
     uint32_t log_count   : 1;
     uint32_t log_pps     : 1;
     uint32_t log_vocxo   : 1;
-    uint32_t count_ready : 1;
     uint32_t count_mode  : 1;
-    uint32_t pps_ready   : 1;
-    uint32_t ocxo_ready  : 1;
     uint32_t gps_fix     : 1;
     uint32_t gps_tunnel  : 1;
+    uint32_t ready       : 1;
 
     app_eep_t eep;
     uint32_t log_tick;
     uint64_t up_time;
+    QueueHandle_t event;
 }app_t;
 
 static app_t sys;
@@ -53,27 +71,71 @@ static countres_t count;
 static void countHandler(countres_t cnt)
 {
     count = cnt;
-    sys.count_ready = TRUE;
+    if(sys.ready){
+        enum sys_evt evt = SYS_EVT_COUNT;
+        xQueueSendFromISR(sys.event, &evt, 0);
+    }
 }
 #endif
 
 #ifdef ENABLE_PPS
 static void ppsHandler(void)
 {
-    sys.pps_ready = TRUE;
-}
-
-static void ppsLedBlink(void)
-{
-    #ifdef ENABLE_I2C
-    static uint8_t pps_led_color;
-    pps_led_color = (pps_led_color < 6) ? pps_led_color + 1 : 1;
-    ledSet(LED_PPS_RGB, pps_led_color);
-    #endif
+    if(sys.ready){
+        enum sys_evt evt = SYS_EVT_PPS;
+        xQueueSendFromISR(sys.event, &evt, 0);
+    }
 }
 #endif
 
 #ifdef ENABLE_CLI
+
+static size_t put_u32(char *p, uint32_t v)
+{
+    char tmp[10]; size_t n = 0, i;
+    do { tmp[n++] = '0' + v % 10; v /= 10; } while (v);
+    for (i = 0; i < n; i++) p[i] = tmp[n - 1 - i];
+    return n;
+}
+
+static size_t put_i32(char *p, int32_t v)
+{
+    if (v < 0) { *p = '-'; return 1 + put_u32(p + 1, (uint32_t)(-(int64_t)v)); }
+    return put_u32(p, (uint32_t)v);
+}
+
+static int plotAdc(const uint8_t *channels, uint8_t count)
+{
+    char buf[16 + count * 12];
+    size_t len = 0;
+
+    buf[len++] = '$';
+    len += put_u32(buf + len, pdTICKS_TO_MS(xTaskGetTickCount()));
+    for (uint8_t i = 0; i < count; i++) {
+        buf[len++] = ',';
+        len += put_i32(buf + len, adcVoltageGet(channels[i]));
+    }
+    buf[len++] = '\n';
+
+    serial2.write(buf, len);
+    return 0;
+}
+
+
+/**
+ * @brief
+ * @param start
+ * @param mid
+ * @param end
+ * @param len
+ */
+static void titleLine(char start, char mid, char end, uint8_t len)
+{
+    putchar(start);
+    while(len--)
+        putchar(mid);
+    putchar(end);
+}
 
 /**
  * @brief Obtain external temperature using adc and k type thermistor
@@ -100,6 +162,8 @@ static float tempRead(void)
 
 
 #ifdef ENABLE_ADC
+static QueueHandle_t cli_queue;
+
 static int adcCmd(int argc, char **argv)
 {
 
@@ -238,7 +302,7 @@ static int i2cCmd(int argc, char **argv)
                 printf("%02X ", i);
             }
 
-            delayMs(1);
+            //vTaskDelay(1);
         }
         putchar('\n');
 
@@ -449,7 +513,9 @@ static int dacCmd(int argc, char **argv)
         char c;
         do{
             printf("%lu    \r", val);
-            c = getchar();
+
+            xQueueReceive(cli_queue, &c, portMAX_DELAY);
+
             switch(c){
                 case '+': if(val < DAC_MAX_VAL) val++; break;
                 case '-': if(val > 0) val--; break;
@@ -622,9 +688,11 @@ static int testCmd(int argc, char **argv)
         ledSet(LED_ALL, 0);
         for(enum led_tag i = LED_LOCK; i < LED_ALL; i++){
             ledSet(i, 1);
-            delayMs(500);
+            vTaskDelay(pdMS_TO_TICKS(800));
             ledSet(i, 0);
         }
+
+        vTaskDelay(pdMS_TO_TICKS(500));
         return CLI_OK;
     }
 
@@ -703,56 +771,114 @@ cli_command_t cli_cmds [] = {
     {"pps", ppsCmd},
 #endif
 };
+
+static void cliRxHandler(uint8_t c){ xQueueSendFromISR(cli_queue, &c, 0); }
+
+static void cliTask(void *arg)
+{
+    (void)arg;
+
+    cli_queue = xQueueCreate(10, 1);
+    serial1SetRxCb(cliRxHandler);
+
+    CLI_Init("gpsdo >", &serial1);
+    CLI_RegisterCommand(cli_cmds, sizeof(cli_cmds) / sizeof(cli_command_t));
+
+    CLI_LineProcess();
+
+    for(;;){
+        uint8_t c;
+        if(xQueueReceive(cli_queue, &c, portMAX_DELAY) != pdPASS){
+            continue;
+        }
+        if(CLI_LinePushChar(c) == CLI_LINE_READ){
+            CLI_LineProcess();
+        }
+    }
+}
 #endif /* ENABLE_CLI */
 
-static size_t put_u32(char *p, uint32_t v)
+static void sysTask(void *arg)
 {
-    char tmp[10]; size_t n = 0, i;
-    do { tmp[n++] = '0' + v % 10; v /= 10; } while (v);
-    for (i = 0; i < n; i++) p[i] = tmp[n - 1 - i];
-    return n;
-}
+    (void)arg;
+    enum sys_evt evt;
 
-static size_t put_i32(char *p, int32_t v)
-{
-    if (v < 0) { *p = '-'; return 1 + put_u32(p + 1, (uint32_t)(-(int64_t)v)); }
-    return put_u32(p, (uint32_t)v);
-}
+    sys.event = xQueueCreate(4, 1);
+    sys.ready = TRUE;
 
-static int adcSerialSend(const uint8_t *channels, uint8_t count)
-{
-    #define ADC_SERIAL_MAX_CH 4
-    char buf[16 + ADC_SERIAL_MAX_CH * 12];
-    size_t len = 0;
+    for( ;; ){
+        TickType_t start_ticks = xTaskGetTickCount();
+        if(xQueueReceive(sys.event, &evt, portMAX_DELAY) != pdPASS){
+            continue;
+        }
 
-    if (!channels || !count || count > ADC_SERIAL_MAX_CH) return -1;
+        switch(evt){
+            case SYS_EVT_PPS:
+            #ifdef ENABLE_I2C
+                static uint8_t pps_led_color;
+                pps_led_color = (pps_led_color < 6) ? pps_led_color + 1 : 1;
+                ledSet(LED_PPS_RGB, pps_led_color);
+            #endif
+            break;
 
-    buf[len++] = '$';
-    len += put_u32(buf + len, millis());
-    for (uint8_t i = 0; i < count; i++) {
-        buf[len++] = ',';
-        len += put_i32(buf + len, adcVoltageGet(channels[i]));
+            case SYS_EVT_COUNT:
+            #ifdef ENABLE_COUNT
+                if(sys.count_mode){
+                    int int_part = count.integer;
+                    int frac_part = (int)((count.integer - int_part) * 1000);
+                    printf("\r%d.%03d ", int_part, frac_part);
+                }
+            #endif
+            break;
+            case SYS_EVT_GPS:
+            #ifdef ENABLE_GPS
+                if(sys.gps_tunnel){
+                    const char *sentence = nmeaSentenceGet();
+                    if(sentence){
+                        printf("%s", sentence);
+                    }
+                }
+            #endif
+            break;
+            case SYS_EVT_OCXO:
+            break;
+            default:
+            break;
+        }
+
+        TickType_t elapsed_ticks = xTaskGetTickCount() - start_ticks;
+        sys.up_time += pdTICKS_TO_MS(elapsed_ticks);;
     }
-    buf[len++] = '\n';
-
-    serial2.write(buf, len);
-    return 0;
 }
 
-
-/**
- * @brief
- * @param start
- * @param mid
- * @param end
- * @param len
- */
-static void titleLine(char start, char mid, char end, uint8_t len)
+static void logTask(void *arg)
 {
-    putchar(start);
-    while(len--)
-        putchar(mid);
-    putchar(end);
+    (void)arg;
+    TickType_t xLastWakeTime;
+
+    xLastWakeTime = xTaskGetTickCount();
+
+    for( ;; ) {
+        /* Print log data */
+#ifdef ENABLE_ADC
+        adcConversionStart(TRUE);
+        if(sys.log_temp){
+            float temp = tempRead();
+            printf("\rTemp %d.%d ", (int)temp, (int)(temp*10)%10);
+        }
+
+        if(sys.log_vref){
+            //printf("Vrefint %ldmV", adcVoltageGet(ADC_CHANNEL_INTRV));
+            plotAdc((const uint8_t[]){
+                ADC_CHANNEL_INTRV,
+                ADC_CHANNEL_VDD,
+                ADC_CHANNEL_OXCO_VCC,
+                ADC_CHANNEL_DAC_FB
+            }, 4);
+        }
+#endif
+        vTaskDelayUntil( &xLastWakeTime, pdMS_TO_TICKS( SYS_LOG_TICK ) );
+    }
 }
 
 /**
@@ -760,12 +886,9 @@ static void titleLine(char start, char mid, char end, uint8_t len)
   * @param  none
   * @retval none
   */
-void app(void)
+void app(void *arg)
 {
-    #ifdef ENABLE_CLI
-    CLI_Init("gpsdo >", &serial1);
-    CLI_RegisterCommand(cli_cmds, sizeof(cli_cmds) / sizeof(cli_command_t));
-    #endif
+    (void)arg;
 
     #ifdef BOARD_DK415
     sysclock_t clocks;
@@ -800,10 +923,6 @@ void app(void)
     gpsInit(&serial2);
     #endif
 
-    #ifdef ENABLE_CLI
-    CLI_HandleLine();
-    #endif
-
     #ifdef ENABLE_PPS
     ppsInt(ppsHandler);
     #endif
@@ -812,69 +931,44 @@ void app(void)
 
     clockFrequencySet(10000000);
     clockSelect(CLK_SEL_SOC);
+
 #ifdef ENABLE_COUNT
     countGateSelect(GATE_SEL_CLKO);
 #endif
 #ifdef ENABLE_PPS
     ppsSelect(PPS_SEL_SOC);
 #endif
-    while(1) {
-#ifdef ENABLE_PPS
-        if(sys.pps_ready){
-            ppsLedBlink();
-            sys.pps_ready = FALSE;
-        }
-#endif
 
-#ifdef ENABLE_GPS
-        if(sys.gps_tunnel){
-            const char *sentence = nmeaSentenceGet();
-            if(sentence){
-                printf("%s", sentence);
-            }
-        }
-#endif
+    const app_tsk_t app_tasks [] = {
+        {sysTask, "sys", configMINIMAL_STACK_SIZE, NULL, 1},
+        {cliTask, "cli", configMINIMAL_STACK_SIZE * 8, NULL, 1},
+        {logTask, "log", configMINIMAL_STACK_SIZE, NULL, 1},
+    };
 
-#ifdef ENABLE_COUNT
-        if(sys.count_ready){
-            if(sys.count_mode){
-                int int_part = count.integer;
-                int frac_part = (int)((count.integer - int_part) * 1000);
-                printf("\r%d.%03d ", int_part, frac_part);
-            }
-            sys.count_ready = FALSE;
-        }
-#endif
+    uint8_t napptks = sizeof(app_tasks) / sizeof(app_tsk_t);
+    TaskHandle_t happtsk[napptks];
 
-        /* Print log data */
-        if(millis() > sys.log_tick){
-#ifdef ENABLE_ADC
-            if(sys.log_temp){
-                float temp = tempRead();
-                printf("\rTemp %d.%d ", (int)temp, (int)(temp*10)%10);
-            }
-
-            if(sys.log_vref){
-                //printf("Vrefint %ldmV", adcVoltageGet(ADC_CHANNEL_INTRV));
-                adcSerialSend((const uint8_t[]){
-                    ADC_CHANNEL_INTRV,
-                    ADC_CHANNEL_VDD,
-                    ADC_CHANNEL_OXCO_VCC,
-                    ADC_CHANNEL_DAC_FB
-                }, 4);
-            }
-            adcConversionStart(FALSE);
-#endif
-            sys.log_tick = millis() + SYS_LOG_TICK;
-            sys.up_time += SYS_LOG_TICK;
+    for(uint8_t i = 0; i < napptks; i++){
+        if(xTaskCreate(
+            app_tasks[i].pxTaskCode,
+            app_tasks[i].pcName,
+            app_tasks[i].uxStackDepth,
+            app_tasks[i].pvParameters,
+            app_tasks[i].uxPriority,
+            (happtsk + i)) != pdPASS){
+            printf("Task %s failed\n", app_tasks[i].pcName);
         }
+    }
 
-#ifdef ENABLE_CLI
-        if(CLI_ReadLine()){
-            CLI_HandleLine();
-        }
-#endif
+    vTaskDelete(NULL);
+}
+
+#if configUSE_IDLE_HOOK == 1
+void vApplicationIdleHook()
+{
+    for(;;) {
         WDT_Reset();
     }
 }
+#endif
 
