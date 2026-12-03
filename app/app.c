@@ -791,6 +791,7 @@ static void cliTask(void *arg)
         if(xQueueReceive(cli_queue, &c, portMAX_DELAY) != pdPASS){
             continue;
         }
+
         if(CLI_LinePushChar(c) == CLI_LINE_READ){
             CLI_LineProcess();
         }
