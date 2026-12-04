@@ -134,13 +134,17 @@ static serialbus_t uart2;
 
 extern void UART_SetRxCb(serialbus_t *serialbus, void (*cb)(uint8_t));
 
+static QueueHandle_t serial1_queue;
+
+extern void UART_SetRxCb(serialbus_t *serialbus, void (*cb)(uint8_t));
 int uart1_available(void) { return UART_Available(&uart1); }
-void serial1SetRxCb(void(*cb)(uint8_t)){UART_SetRxCb(&uart1, cb);}
 int uart1_read(char *buf, int len) { return UART_Read(&uart1, (uint8_t *)buf, len); }
 int uart1_write(const char *buf, int len) { return UART_Write(&uart1, (const uint8_t *)buf, len); }
 int uart2_available(void) { return UART_Available(&uart2); }
 int uart2_read(char *buf, int len) { return UART_Read(&uart2, (uint8_t *)buf, len); }
 int uart2_write(const char *buf, int len) { return UART_Write(&uart2, (const uint8_t *)buf, len); }
+
+static void serial1RxHandler(uint8_t c){ xQueueSendFromISR(serial1_queue, &c, 0); }
 
 stdinout_t serial1 = {
     .available = uart1_available,
@@ -175,6 +179,20 @@ static ioexp_t *ioexp = &pca9538_ioexp;
 #ifdef ENABLE_PPS
 static void (*ppsHandler)(void);
 #endif
+
+/**
+ * @brief Blocking character read from serial port
+ * @param
+ * @return
+ */
+char readChar(void)
+{
+    char c;
+    while(xQueueReceive(serial1_queue, &c, portMAX_DELAY) != pdPASS){
+        ;
+    }
+    return c;
+}
 
 void mco(enum mco_src src, enum mco_div div)
 {
@@ -1035,6 +1053,13 @@ int main(void)
 
     UART_Init(&uart1);
     uart1_write("\e[2J\r", 5);
+
+    serial1_queue = xQueueCreate(SERIAL1_QUEUE_SIZE, 1);
+    if(!serial1_queue){
+        DBG_BOARD_ERR("Serial1 Queue create");
+    }
+
+    UART_SetRxCb(&uart1, serial1RxHandler);
 
 #if defined(ENABLE_DEBUG)
     dbg_init(&serial1);

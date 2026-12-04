@@ -179,7 +179,6 @@ static float tempRead(void)
 #endif
 
 #ifdef ENABLE_CLI
-static QueueHandle_t cli_queue;
 #ifdef ENABLE_ADC
 
 static int adcCmd(int argc, char **argv)
@@ -531,9 +530,7 @@ static int dacCmd(int argc, char **argv)
         char c;
         do{
             APP_PRINT("%lu    \r", val);
-
-            xQueueReceive(cli_queue, &c, portMAX_DELAY);
-
+            c = readChar();
             switch(c){
                 case '+': if(val < DAC_MAX_VAL) val++; break;
                 case '-': if(val > 0) val--; break;
@@ -790,14 +787,9 @@ cli_command_t cli_cmds [] = {
 #endif
 };
 
-static void cliRxHandler(uint8_t c){ xQueueSendFromISR(cli_queue, &c, 0); }
-
 static void cliTask(void *arg)
 {
     (void)arg;
-
-    cli_queue = xQueueCreate(10, 1);
-    serial1SetRxCb(cliRxHandler);
 
     CLI_Init("gpsdo >", &serial1);
     CLI_RegisterCommand(cli_cmds, sizeof(cli_cmds) / sizeof(cli_command_t));
@@ -805,12 +797,7 @@ static void cliTask(void *arg)
     CLI_LineProcess();
 
     for(;;){
-        uint8_t c;
-        if(xQueueReceive(cli_queue, &c, portMAX_DELAY) != pdPASS){
-            continue;
-        }
-
-        if(CLI_LinePushChar(c) == CLI_LINE_READ){
+        if(CLI_LinePushChar(readChar()) == CLI_LINE_READ){
             CLI_LineProcess();
         }
     }

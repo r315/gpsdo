@@ -94,6 +94,9 @@ extern "C" {
 #define GPS_EN_PIN              PB_9    // Enable GPS module
 #define GPS_OUT_EN_PIN          PC_13   // Enable GPS PPS output to Ext clock input
 
+/* FreeRTOS stuff */
+#define SERIAL1_QUEUE_SIZE      32
+
 enum led_tag{
     LED_LOCK = 0,
     LED_ALM,
@@ -219,8 +222,8 @@ void clockFrequencySet(uint32_t freq);
 #ifdef ENABLE_TERMISTOR
 #endif
 
-void serial1SetRxCb(void(*cb)(uint8_t));
 char revisionGet(void);
+char readChar(void);
 
 #ifdef __cplusplus
 }
