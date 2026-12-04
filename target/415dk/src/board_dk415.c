@@ -184,53 +184,41 @@ void mco(enum mco_src src, enum mco_div div)
 void ledSet(enum led_tag tag, uint8_t state)
 {
 #if defined(ENABLE_I2C) && defined(ENABLE_IOEXPANDER)
+    uint8_t mask;
+
     switch (tag)
     {
     case LED_PPS_RGB:
         ioexp->set(&i2cbus, LED_PPS_RGB_MASK);
         ioexp->clr(&i2cbus, (state << LED_PPS_B_Pos) & LED_PPS_RGB_MASK);
-        break;
+        return;
     case LED_PPS_R:
-        if (state)
-            ioexp->clr(&i2cbus, LED_PPS_R_MASK);
-        else
-            ioexp->set(&i2cbus, LED_PPS_R_MASK);
+        mask = LED_PPS_R_MASK;
         break;
     case LED_PPS_G:
-        if (state)
-            ioexp->clr(&i2cbus, LED_PPS_G_MASK);
-        else
-            ioexp->set(&i2cbus, LED_PPS_G_MASK);
+        mask = LED_PPS_G_MASK;
         break;
     case LED_PPS_B:
-        if (state)
-            ioexp->clr(&i2cbus, LED_PPS_B_MASK);
-        else
-            ioexp->set(&i2cbus, LED_PPS_B_MASK);
+        mask = LED_PPS_B_MASK;
         break;
-
     case LED_LOCK:
-        if (state)
-            ioexp->clr(&i2cbus, LED_LOCK_MASK);
-        else
-            ioexp->set(&i2cbus, LED_LOCK_MASK);
+        mask = LED_LOCK_MASK;
         break;
     case LED_ALM:
-        if (state)
-            ioexp->clr(&i2cbus, LED_ALM_MASK);
-        else
-            ioexp->set(&i2cbus, LED_ALM_MASK);
+        mask = LED_ALM_MASK;
         break;
     case LED_ALL:
-        if (state)
-            ioexp->clr(&i2cbus, LED_ALL_MASK);
-        else
-            ioexp->set(&i2cbus, LED_ALL_MASK);
+        mask = LED_ALL_MASK;
         break;
 
     default:
         break;
     }
+
+    if (state)
+        ioexp->clr(&i2cbus, mask);
+    else
+        ioexp->set(&i2cbus, mask);
 #else
     (void)tag;
     (void)state;
@@ -357,12 +345,12 @@ uint32_t countConfig(enum count_cfg cfg)
          * */
         // Enable 32bit with plus mode
         COUNTER_A->CTRL1 = TMR_CTRL1_PMEN;
+        // Count 32bit
+        COUNTER_A->AR = 0xFFFFFFFF;
         // Slave mode, external clock mode B
         COUNTER_A->SMC = TMR_SMC_ECLKEN |
                     TMR_SMC_SMSEL_EXT |
                     TMR_SMC_TRGSEL_EXT;
-        // Count 32bit
-        COUNTER_A->AR = 0xFFFFFFFF;
         // Start counting
         COUNTER_A->CTRL1 |= TMR_CTRL1_CNTEN;
 
@@ -1177,10 +1165,10 @@ int main(void)
         RCC->CTRLSTS = RCC_CTRLSTS_RSTFC;
     }
 
+    SCB->VTOR = FLASH_BASE;
+
     GPIO_Config(CLK_SEL_PIN, GPO_LS);
     GPIO_Config(CNT_SEL_PIN, GPO_LS);
-
-    SCB->VTOR = FLASH_BASE;
 
     NVIC_SetPriorityGrouping(0);
     NVIC_SetPriority(USART1_IRQn, 15);
