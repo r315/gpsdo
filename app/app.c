@@ -102,6 +102,25 @@ static void ppsHandler(void)
 }
 #endif
 
+#if defined(ENABLE_APP_PRINT)
+/**
+ * @brief
+ * @param start
+ * @param mid
+ * @param end
+ * @param len
+ */
+static void titleLine(char start, char mid, char end, uint8_t len)
+{
+    char buf[len + 2];
+
+    buf[0] = start;
+    buf[len + 1] = end;
+    memset(buf+1, mid, len);
+    APP_PRINT(buf);
+}
+#endif
+
 #if defined(ENABLE_ADC) && defined(ENABLE_APP_PRINT)
 
 static size_t put_u32(char *p, uint32_t v)
@@ -136,23 +155,6 @@ static int plotAdc(const uint8_t *channels, uint8_t count)
 }
 
 /**
- * @brief
- * @param start
- * @param mid
- * @param end
- * @param len
- */
-static void titleLine(char start, char mid, char end, uint8_t len)
-{
-    char buf[len + 2];
-
-    buf[0] = start;
-    buf[len + 1] = end;
-    memset(buf+1, mid, len);
-    APP_PRINT(buf);
-}
-
-/**
  * @brief Obtain external temperature using adc and k type thermistor
  * @param
  * @return temperature in degre C
@@ -177,8 +179,8 @@ static float tempRead(void)
 #endif
 
 #ifdef ENABLE_CLI
-#ifdef ENABLE_ADC
 static QueueHandle_t cli_queue;
+#ifdef ENABLE_ADC
 
 static int adcCmd(int argc, char **argv)
 {
@@ -966,6 +968,7 @@ void app(void *arg)
 
     uint8_t napptks = sizeof(app_tasks) / sizeof(app_tsk_t);
     TaskHandle_t happtsk[napptks];
+    const char *tresult;
 
     for(uint8_t i = 0; i < napptks; i++){
         if(xTaskCreate(
@@ -975,8 +978,12 @@ void app(void *arg)
             app_tasks[i].pvParameters,
             app_tasks[i].uxPriority,
             (happtsk + i)) != pdPASS){
-            //APP_PRINT("Task %s failed\n", app_tasks[i].pcName);
+            tresult = "failed";
+        }else{
+            tresult = "started";
         }
+
+        DBG_INF("Task %s %s", app_tasks[i].pcName, tresult);
     }
 
     vTaskDelete(NULL);

@@ -128,7 +128,6 @@ endif
 
 ifneq ($(filter ENABLE_CLI, $(FEATURE_ENABLE)),)
 LIB_SOURCES +=$(MIDDLEWARE_PATH)/cli-simple/cli_simple.c
-APP_SOURCES +=$(APP_PATH)/syscalls.c
 endif
 
 ifneq ($(filter ENABLE_GPS, $(FEATURE_ENABLE)),)
@@ -202,7 +201,7 @@ SPECS =--specs=rdimon.specs
 LDLIBS =-nostartfiles -lc -lrdimon
 else
 SPECS +=--specs=nano.specs
-LIBS =
+LIBS =-lm
 endif
 
 #######################################
