@@ -310,8 +310,8 @@ static usb_sts_type usbd_set_configuration(usbd_core_type *udev)
             if (config_value)
             {
                 udev->dev_config = config_value;
-                udev->conn_state = USB_CONN_STATE_CONFIGURED;
                 udev->class_handler->init_handler(udev);
+                udev->conn_state = USB_CONN_STATE_CONFIGURED;
                 usbd_ctrl_send_status(udev);
             }
             else

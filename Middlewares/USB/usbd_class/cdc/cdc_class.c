@@ -22,6 +22,7 @@
  *
  **************************************************************************
  */
+#include <string.h>
 #include "usbd_core.h"
 #include "cdc_class.h"
 #include "cdc_desc.h"
@@ -40,56 +41,80 @@
 static cdc_struct_type cdc_struct;
 
 /**
- * @brief  usb device class rx data process
+ * @brief  Read data from rx buffer
+ *
  * @param  udev: to the structure of usbd_core_type
- * @param  recv_data: receive buffer
+ * @param  data: receive buffer
  * @retval receive data len
  */
-uint16_t usb_vcp_get_rxdata(void *udev, uint8_t *recv_data)
+uint32_t usb_vcp_read(void *udev, uint8_t* data)
 {
-    uint16_t i_index = 0;
     uint16_t tmp_len = 0;
     usbd_core_type *pudev = (usbd_core_type *)udev;
     cdc_struct_type *pcdc = (cdc_struct_type *)pudev->class_handler->pdata;
 
-    if (pcdc->rx_completed == 0)
-    {
+    tmp_len = pcdc->rxlen;
+
+    if (tmp_len == 0) {
         return 0;
     }
-    pcdc->rx_completed = 0;
-    tmp_len = pcdc->rxlen;
-    for (i_index = 0; i_index < pcdc->rxlen; i_index++)
-    {
-        recv_data[i_index] = pcdc->rx_buff[i_index];
-    }
 
+    memcpy(data, pcdc->rx_buff, tmp_len);
+    /* start receiving next packet */
     usbd_ept_recv(pudev, USBD_CDC_BULK_OUT_EPT, pcdc->rx_buff, USBD_CDC_OUT_MAXPACKET_SIZE);
+
+    pcdc->rxlen = 0;
 
     return tmp_len;
 }
 
 /**
- * @brief  usb device class send data
+ * @brief  Send data
  * @param  udev: to the structure of usbd_core_type
- * @param  send_data: send data buffer
+ * @param  data: send data buffer
  * @param  len: send length
- * @retval error status
+ *
+ * @retval number of bytes sent
  */
-ErrorStatus usb_vcp_send_data(void *udev, uint8_t *send_data, uint16_t len)
+uint32_t usb_vcp_write(void *udev, const uint8_t* data, uint32_t len)
 {
-    ErrorStatus status = SUCCESS;
     usbd_core_type *pudev = (usbd_core_type *)udev;
     cdc_struct_type *pcdc = (cdc_struct_type *)pudev->class_handler->pdata;
-    if (pcdc->tx_completed)
-    {
-        pcdc->tx_completed = 0;
-        usbd_ept_send(pudev, USBD_CDC_BULK_IN_EPT, send_data, len);
+
+    if (pcdc->txlen) {
+        /* previous packet not transmitted yet */
+        return 0;
     }
-    else
-    {
-        status = ERROR;
-    }
-    return status;
+
+    pcdc->txlen = len;
+    usbd_ept_send(pudev, USBD_CDC_BULK_IN_EPT, (uint8_t*)data, len);
+
+    return len;
+}
+
+/**
+ * @brief
+ * @param udev
+ * @return
+ */
+uint32_t usb_vcp_available(void *udev)
+{
+    usbd_core_type *pudev = (usbd_core_type *)udev;
+    cdc_struct_type *pcdc = (cdc_struct_type *)pudev->class_handler->pdata;
+
+    return pcdc->rxlen;
+}
+
+/**
+ * @brief
+ * @param cb
+ */
+void usb_vcp_rx_callback_set(void *udev, void (*cb)(uint16_t))
+{
+    usbd_core_type *pudev = (usbd_core_type *)udev;
+    cdc_struct_type *pcdc = (cdc_struct_type *)pudev->class_handler->pdata;
+
+    pcdc->rx_cb = cb;
 }
 
 /**
@@ -128,13 +153,13 @@ static void cdc_class_messages(void *udev, uint8_t cmd, uint8_t *buff, uint16_t 
  */
 static usb_sts_type class_init_handler(void *udev)
 {
-    usb_sts_type status = USB_OK;
     usbd_core_type *pudev = (usbd_core_type *)udev;
     cdc_struct_type *pcdc = (cdc_struct_type *)pudev->class_handler->pdata;
 
     /* init cdc struct */
-    pcdc->tx_completed = 1;
-    pcdc->rx_completed = 0;
+    pcdc->txlen= 0;
+    pcdc->rxlen= 0;
+    pcdc->rx_cb = NULL;
 
     /* open in endpoint */
     usbd_ept_open(pudev, USBD_CDC_INT_EPT, EPT_INT_TYPE, USBD_CDC_CMD_MAXPACKET_SIZE);
@@ -148,7 +173,7 @@ static usb_sts_type class_init_handler(void *udev)
     /* set out endpoint to receive status */
     usbd_ept_recv(pudev, USBD_CDC_BULK_OUT_EPT, pcdc->rx_buff, USBD_CDC_OUT_MAXPACKET_SIZE);
 
-    return status;
+    return USB_OK;
 }
 
 /**
@@ -199,8 +224,7 @@ static usb_sts_type class_setup_handler(void *udev, usb_setup_type *setup)
             else
             {
                 pcdc->req = setup->bRequest;
-                pcdc->len = setup->wLength;
-                usbd_ctrl_recv(pudev, pcdc->cmd, pcdc->len);
+                usbd_ctrl_recv(pudev, pcdc->cmd, setup->wLength);
             }
         }
         break;
@@ -276,7 +300,7 @@ static usb_sts_type class_ept0_rx_handler(void *udev)
 }
 
 /**
- * @brief  usb device transmision complete handler
+ * @brief  usb device transmission complete handler
  * @param  udev: to the structure of usbd_core_type
  * @param  ept_num: endpoint number
  * @retval status of usb_sts_type
@@ -287,11 +311,9 @@ static usb_sts_type class_in_handler(void *udev, uint8_t ept_num)
     cdc_struct_type *pcdc = (cdc_struct_type *)pudev->class_handler->pdata;
     usb_sts_type status = USB_OK;
 
-    /* ...user code...
-      trans next packet data
-    */
+    /* flush fifo, signal transmission complete */
     usbd_flush_tx_fifo(pudev, ept_num);
-    pcdc->tx_completed = 1;
+    pcdc->txlen = 0;
 
     return status;
 }
@@ -311,18 +333,13 @@ static usb_sts_type class_out_handler(void *udev, uint8_t ept_num)
     /* get endpoint receive data length  */
     pcdc->rxlen = usbd_get_recv_len(pudev, ept_num);
 
-    /*set recv flag*/
-    pcdc->rx_completed = 1;
-
-    /* --- Echo --- */
-    if (pcdc->tx_completed)
-    {
-        pcdc->tx_completed = 0;
-        usbd_ept_send(pudev, USBD_CDC_BULK_IN_EPT, pcdc->rx_buff, pcdc->rxlen);
+    if(pcdc->rx_cb){
+        pcdc->rx_cb(pcdc->rxlen);
+    }else{
+        /* discard data */
+        usbd_ept_recv(pudev, USBD_CDC_BULK_OUT_EPT, pcdc->rx_buff, USBD_CDC_OUT_MAXPACKET_SIZE);
     }
 
-    pcdc->rx_completed = 0;
-    usbd_ept_recv(pudev, USBD_CDC_BULK_OUT_EPT, pcdc->rx_buff, USBD_CDC_OUT_MAXPACKET_SIZE);
     return status;
 }
 

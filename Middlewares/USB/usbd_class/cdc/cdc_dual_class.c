@@ -159,8 +159,8 @@ static usb_sts_type class_init_handler(void *udev)
     cdc_struct_type *pcdc = (cdc_struct_type *)pudev->class_handler->pdata;
 
     for(uint8_t i = 0; i < 2; i++){
-        pcdc[i].tx_completed = 1;
-        pcdc[i].rx_completed = 0;
+        pcdc[i].txlen = 1;
+        pcdc[i].rxlen = 0;
     }
 
     usbd_ept_open(pudev, USBD_CDC_INT_EPT, EPT_INT_TYPE, USBD_CDC_CMD_MAXPACKET_SIZE);
@@ -300,7 +300,6 @@ static usb_sts_type class_out_handler(void *udev, uint8_t ept_num)
     cdc_struct_type *pcdc = &((cdc_struct_type *)(pudev->class_handler->pdata))[pcdc_idx];
 
     pcdc->rxlen = usbd_get_recv_len(pudev, ept_num);
-    pcdc->rx_completed = 1;
 
     /* --- Echo --- */
     if (pcdc->tx_completed)
@@ -310,7 +309,6 @@ static usb_sts_type class_out_handler(void *udev, uint8_t ept_num)
         usbd_ept_send(pudev, in_ept, pcdc->rx_buff, pcdc->rxlen);
     }
 
-    pcdc->rx_completed = 0;
     usbd_ept_recv(pudev, ept_num, pcdc->rx_buff, USBD_CDC_OUT_MAXPACKET_SIZE);
 
     return USB_OK;
