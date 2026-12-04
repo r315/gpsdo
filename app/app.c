@@ -13,6 +13,7 @@
 #include "task.h"
 #include "queue.h"
 #include "semphr.h"
+#include "debug.h"
 
 #ifndef VERSION
 #define VERSION "vx.x.x"
@@ -20,6 +21,19 @@
 
 #define SYS_LOG_TICK          100   /* ms */
 #define WDT_TIMEOUT           3000  /* ms */
+#define ENABLE_APP_PRINT
+
+#if defined(ENABLE_APP_PRINT)
+
+#if defined(ENABLE_DEBUG)
+#define APP_PRINT       DBG_PRINT
+#define APP_PRINT_CHAR  DBG_CHAR
+#else
+#define APP_PRINT(...)
+#define APP_PRINT_CHAR(...)
+#endif
+
+#endif
 
 enum sys_evt {
     SYS_EVT_PPS,
@@ -61,11 +75,11 @@ typedef struct app_state {
 
 static app_t sys;
 
-#ifdef ENABLE_I2C
+#if defined(ENABLE_I2C) && defined(ENABLE_CLI)
 static uint8_t i2c_device_addr;
 #endif
 
-#ifdef ENABLE_COUNT
+#if defined(ENABLE_COUNT) && defined(ENABLE_CLI)
 static countres_t count;
 
 static void countHandler(countres_t cnt)
@@ -88,7 +102,7 @@ static void ppsHandler(void)
 }
 #endif
 
-#ifdef ENABLE_CLI
+#if defined(ENABLE_ADC) && defined(ENABLE_APP_PRINT)
 
 static size_t put_u32(char *p, uint32_t v)
 {
@@ -121,7 +135,6 @@ static int plotAdc(const uint8_t *channels, uint8_t count)
     return 0;
 }
 
-
 /**
  * @brief
  * @param start
@@ -131,10 +144,12 @@ static int plotAdc(const uint8_t *channels, uint8_t count)
  */
 static void titleLine(char start, char mid, char end, uint8_t len)
 {
-    putchar(start);
-    while(len--)
-        putchar(mid);
-    putchar(end);
+    char buf[len + 2];
+
+    buf[0] = start;
+    buf[len + 1] = end;
+    memset(buf+1, mid, len);
+    APP_PRINT(buf);
 }
 
 /**
@@ -159,8 +174,9 @@ static float tempRead(void)
     // Convert Kelvin to Celsius
     return temp_k - 273.15f;
 }
+#endif
 
-
+#ifdef ENABLE_CLI
 #ifdef ENABLE_ADC
 static QueueHandle_t cli_queue;
 
@@ -168,40 +184,40 @@ static int adcCmd(int argc, char **argv)
 {
 
     if(CLI_IS_PARM_1("help") || argc == 1){
-        printf("Usage: adc [args]\n");
-        printf("  chv,  print all channel voltages\n");
-        printf("  cal,  recalibrate adc\n");
+        APP_PRINT("Usage: adc [args]\n");
+        APP_PRINT("  chv,  print all channel voltages\n");
+        APP_PRINT("  cal,  recalibrate adc\n");
         return CLI_OK;
     }
 
     adcConversionStart(TRUE);
 
     if(CLI_IS_PARM_1("cal")){
-        printf(" vref_raw  : %ld\n", adcCalibrate());
+        APP_PRINT(" vref_raw  : %ld\n", adcCalibrate());
         adcConversionStart(TRUE);
-        printf(" vref      : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
+        APP_PRINT(" vref      : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
         return CLI_OK;
     }
 
     if(CLI_IS_PARM_1("chv")){
-        printf(" VTHT  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_TS_EXT));
-        printf(" VREF  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
-        printf(" VDD   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_VDD));
+        APP_PRINT(" VTHT  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_TS_EXT));
+        APP_PRINT(" VREF  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
+        APP_PRINT(" VDD   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_VDD));
         #ifdef ENABLE_DAC
-        printf(" VDAC  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
+        APP_PRINT(" VDAC  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
         #endif
-        printf(" VOXCO : %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC));
+        APP_PRINT(" VOXCO : %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC));
         return CLI_OK;
     }
 
     if(CLI_IS_PARM_1("raw")){
-        printf(" VTHT  : %d\n", adcConversionGet(ADC_CHANNEL_TS_EXT));
-        printf(" VREF  : %d\n", adcConversionGet(ADC_CHANNEL_INTRV));
-        printf(" VDD   : %d\n", adcConversionGet(ADC_CHANNEL_VDD));
+        APP_PRINT(" VTHT  : %d\n", adcConversionGet(ADC_CHANNEL_TS_EXT));
+        APP_PRINT(" VREF  : %d\n", adcConversionGet(ADC_CHANNEL_INTRV));
+        APP_PRINT(" VDD   : %d\n", adcConversionGet(ADC_CHANNEL_VDD));
         #ifdef ENABLE_DAC
-        printf(" VDAC  : %d\n", adcConversionGet(ADC_CHANNEL_DAC_FB));
+        APP_PRINT(" VDAC  : %d\n", adcConversionGet(ADC_CHANNEL_DAC_FB));
         #endif
-        printf(" VOXCO : %d\n", adcConversionGet(ADC_CHANNEL_OXCO_VCC));
+        APP_PRINT(" VOXCO : %d\n", adcConversionGet(ADC_CHANNEL_OXCO_VCC));
         return CLI_OK;
     }
 
@@ -218,12 +234,12 @@ static int i2cCmd(int argc, char **argv)
     uint8_t i2c_buf[64];
 
     if(!strcmp("help", argv[1]) || argc == 1){
-        printf("Usage: i2c <operation>\n");
-        printf("\tscan              scan i2c bus\n");
-        printf("\tslave <addr>      set slave address (0-7F) for read/write registers\n");
-        printf("\trd [count]        Read from current location, count (1-64)\n");
-        printf("\trr <reg> [count]  Read register, reg (0-ff), count (1-64)\n");
-        printf("\twr <reg> <data>   Write register, reg (0-ff), data (multiple)\n");
+        APP_PRINT("Usage: i2c <operation>\n");
+        APP_PRINT("\tscan              scan i2c bus\n");
+        APP_PRINT("\tslave <addr>      set slave address (0-7F) for read/write registers\n");
+        APP_PRINT("\trd [count]        Read from current location, count (1-64)\n");
+        APP_PRINT("\trr <reg> [count]  Read register, reg (0-ff), count (1-64)\n");
+        APP_PRINT("\twr <reg> <data>   Write register, reg (0-ff), data (multiple)\n");
         return CLI_OK;
     }
 
@@ -260,16 +276,16 @@ static int i2cCmd(int argc, char **argv)
             for(uint8_t i = 0; i < count; i ++){
                 if( (i & 15) == 0) {
                     if(i == (count - 1)){
-                        putchar('\n');
+                        APP_PRINT_CHAR('\n');
                     }else{
-                        printf("\n%02X: ", i & 0xF0);
+                        APP_PRINT("\n%02X: ", i & 0xF0);
                     }
                 }
-                printf("%02X ", i2c_buf[i]);
+                APP_PRINT("%02X ", i2c_buf[i]);
             }
             return CLI_OK_LF;
         }else{
-            printf("I2C Error\n");
+            APP_PRINT("I2C Error\n");
         }
         return CLI_OK;
     }
@@ -286,25 +302,25 @@ static int i2cCmd(int argc, char **argv)
     }
 
     if( !strcmp("scan", argv[1])){
-        printf("\n   ");
+        APP_PRINT("\n   ");
 
         for(int i = 0; i < 16; i++){
-            printf("%02X ", i);
+            APP_PRINT("%02X ", i);
         }
 
         for(int i = 0; i < 128; i++){
             if( (i & 15) == 0)
-                printf("\n%02X ", i & 0xF0);
+                APP_PRINT("\n%02X ", i & 0xF0);
 
             if(i2cRead(i, &count, 1) == 0){
-                printf("-- ");
+                APP_PRINT("-- ");
             }else{
-                printf("%02X ", i);
+                APP_PRINT("%02X ", i);
             }
 
             //vTaskDelay(1);
         }
-        putchar('\n');
+        APP_PRINT_CHAR('\n');
 
         return CLI_OK;
     }
@@ -325,8 +341,8 @@ static int clockCmd(int argc, char **argv)
     int32_t value;
 
     if(CLI_IS_PARM_1("help") || argc == 1){
-        printf("Usage: clk <0|1>\n");
-        printf("  Select OCXO/LO\n");
+        APP_PRINT("Usage: clk <0|1>\n");
+        APP_PRINT("  Select OCXO/LO\n");
         return CLI_OK;
     }
 
@@ -347,13 +363,13 @@ static int clockGenCmd(int argc, char **argv)
 
     if(CLI_IS_PARM(1, "init")){
         if(clock_gen_init() != CLOCK_OK){
-            printf("Failed to initialize Si5351\n");
+            APP_PRINT("Failed to initialize Si5351\n");
         }
     }
 
     if (CLI_IS_PARM(1, "start")){
         if(clock_gen_init() != CLOCK_OK){
-            printf("Failed to initialize clock generator\n");
+            APP_PRINT("Failed to initialize clock generator\n");
             return CLI_OK;
         }
 
@@ -365,7 +381,7 @@ static int clockGenCmd(int argc, char **argv)
             }
         }
 
-        printf("Usage: start <clk> <freq>\n");
+        APP_PRINT("Usage: start <clk> <freq>\n");
     }
 
     if(!strcmp("trim", argv[1])){
@@ -379,7 +395,7 @@ static int clockGenCmd(int argc, char **argv)
             freq *= SI5351_FREQ_MULT;
             char c;
             do{
-                printf("%lu    \r", (uint32_t)(freq + val2));
+                APP_PRINT("%lu    \r", (uint32_t)(freq + val2));
                 c = getchar();
                 switch(c){
                     case '+':  val2++; break;
@@ -450,11 +466,11 @@ static int clockGenCmd(int argc, char **argv)
 static int countCmd(int argc, char **argv)
 {
     if(CLI_IS_PARM_1("help") || argc == 1){
-        printf("Usage: count [args]\n");
-        printf("  start\n");
-        printf("  stop\n");
-        printf("  mode <0|1>,\t0: Reciprocal, 1: Direct\n");
-        printf("  src <0|1>,\t0: CLK_OUT, 1: CLK_IN\n");
+        APP_PRINT("Usage: count [args]\n");
+        APP_PRINT("  start\n");
+        APP_PRINT("  stop\n");
+        APP_PRINT("  mode <0|1>,\t0: Reciprocal, 1: Direct\n");
+        APP_PRINT("  src <0|1>,\t0: CLK_OUT, 1: CLK_IN\n");
         return CLI_OK;
     }
 
@@ -492,12 +508,12 @@ static int dacCmd(int argc, char **argv)
     int32_t val;
 
     if(!strcmp("help", argv[1]) || argc == 1){
-        printf("Usage: dac [args]\n");
-        printf("\tNo args for current duty value\n");
-        printf("\tset <val>,\tset duty cycle 0-4095\n");
-        printf("\ttrim <+|-|r|q>, Enter trim mode\n\n");
+        APP_PRINT("Usage: dac [args]\n");
+        APP_PRINT("\tNo args for current duty value\n");
+        APP_PRINT("\tset <val>,\tset duty cycle 0-4095\n");
+        APP_PRINT("\ttrim <+|-|r|q>, Enter trim mode\n\n");
 
-        printf("Val: %d\n", dacValueGet());
+        APP_PRINT("Val: %d\n", dacValueGet());
         return CLI_OK;
     }
 
@@ -512,7 +528,7 @@ static int dacCmd(int argc, char **argv)
         val = dacValueGet();
         char c;
         do{
-            printf("%lu    \r", val);
+            APP_PRINT("%lu    \r", val);
 
             xQueueReceive(cli_queue, &c, portMAX_DELAY);
 
@@ -536,9 +552,9 @@ static int dacCmd(int argc, char **argv)
 static int gpsCmd(int argc, char **argv)
 {
     if(CLI_IS_PARM_1("help") || argc == 1){
-        printf("Usage: gps [args]\n");
-        printf("  en <0|1>      Enable gps module\n");
-        printf("  tunnel <0|1>  Print NMEA sentences\n");
+        APP_PRINT("Usage: gps [args]\n");
+        APP_PRINT("  en <0|1>      Enable gps module\n");
+        APP_PRINT("  tunnel <0|1>  Print NMEA sentences\n");
         return CLI_OK;
     }
 
@@ -560,11 +576,11 @@ static int gpsCmd(int argc, char **argv)
 static int ppsCmd(int argc, char **argv)
 {
     if(CLI_IS_PARM_1("help") || argc == 1){
-        printf("Usage: pps [args]\n");
-        printf("  src <0|1>,\t0: PPS_SOC, 1: PPS_GPS\n");
-        printf("  sync          Sync pps with external pps\n");
-        printf("  pulse <val>   pulse in 100us units 0..9999\n");
-        //printf("  int <0|1>     attach interrupt to pps\n");
+        APP_PRINT("Usage: pps [args]\n");
+        APP_PRINT("  src <0|1>,\t0: PPS_SOC, 1: PPS_GPS\n");
+        APP_PRINT("  sync          Sync pps with external pps\n");
+        APP_PRINT("  pulse <val>   pulse in 100us units 0..9999\n");
+        //APP_PRINT("  int <0|1>     attach interrupt to pps\n");
         return CLI_OK;
     }
 
@@ -607,10 +623,10 @@ static int resetCmd(int argc, char **argv)
 static int sysCmd(int argc, char **argv)
 {
     if(CLI_IS_PARM_1("help") || argc == 1){
-        printf("Usage: sys [args]\n");
-        printf("  log <temp|adc|count> <0|1>   Log enable\n");
-        printf("  mco <src> <div>              Main clock output 0-15 0-15\n");
-        printf("  status\n");
+        APP_PRINT("Usage: sys [args]\n");
+        APP_PRINT("  log <temp|adc|count> <0|1>   Log enable\n");
+        APP_PRINT("  mco <src> <div>              Main clock output 0-15 0-15\n");
+        APP_PRINT("  status\n");
 
         return CLI_OK;
     }
@@ -643,20 +659,20 @@ static int sysCmd(int argc, char **argv)
 
     if(CLI_IS_PARM_1("status")){
         float temp = tempRead();
-        printf(" OCXO Temp  : %d.%d\xf8\x43\n", (int)temp, (int)(temp*10)%10);
-        //printf(" VOXCO      : %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC) * 2);
-        //printf(" VDAC OUT   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
-        //printf(" ADC VREF   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
-        //printf(" VDD        : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV)); // Assemble voltage divider
+        APP_PRINT(" OCXO Temp  : %d.%d\xf8\x43\n", (int)temp, (int)(temp*10)%10);
+        //APP_PRINT(" VOXCO      : %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC) * 2);
+        //APP_PRINT(" VDAC OUT   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
+        //APP_PRINT(" ADC VREF   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
+        //APP_PRINT(" VDD        : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV)); // Assemble voltage divider
     #ifdef ENABLE_COUNT
-        printf(" Last count : %lu\n", count.integer);
+        APP_PRINT(" Last count : %lu\n", count.integer);
     #endif
     #ifdef ENABLE_PPS
-        printf(" PPS Out    : %s\n", ppsSelectGet() == PPS_SEL_GPS ? "GPS" : "SOC");
+        APP_PRINT(" PPS Out    : %s\n", ppsSelectGet() == PPS_SEL_GPS ? "GPS" : "SOC");
     #endif
-        printf(" CLK Out    : %s\n", clockSelectGet() == CLK_SEL_SOC ? "SOC" : "LO");
+        APP_PRINT(" CLK Out    : %s\n", clockSelectGet() == CLK_SEL_SOC ? "SOC" : "LO");
     #ifdef ENABLE_GPS
-        printf(" GPS -> EXT : %d\n", ppsGpsOutEnGet());
+        APP_PRINT(" GPS -> EXT : %d\n", ppsGpsOutEnGet());
     #endif
         // DAC output % ?
         // GPS Locked / PPS available
@@ -668,7 +684,7 @@ static int sysCmd(int argc, char **argv)
         uint8_t mm = (totalSec / 60) % 60;
         uint8_t ss = totalSec % 60;
 
-        printf("Up Time: %02d:%02d:%02d\n", hh, mm, ss);
+        APP_PRINT("Up Time: %02d:%02d:%02d\n", hh, mm, ss);
         return CLI_OK;
     }
 
@@ -678,9 +694,9 @@ static int sysCmd(int argc, char **argv)
 static int testCmd(int argc, char **argv)
 {
     if(CLI_IS_PARM_1("help") || argc == 1){
-        printf("Usage: test [args]\n");
-        printf("  leds,      Cycle all leds\n");
-        printf("  pps <0|1>, Route PPS_GPS to EXT_IN\n");
+        APP_PRINT("Usage: test [args]\n");
+        APP_PRINT("  leds,      Cycle all leds\n");
+        APP_PRINT("  pps <0|1>, Route PPS_GPS to EXT_IN\n");
         return CLI_OK;
     }
 
@@ -708,36 +724,36 @@ static int testCmd(int argc, char **argv)
 static int helpCmd(int argc, char **argv)
 {
     (void)argc; (void)argv;
-    printf("\nBase commands:\n");
-    printf("  reset   system reset\n");
-    printf("  clear   clear window\n");
-    printf("  sys     system control\n");
-    printf("  test    system blocks\n");
+    APP_PRINT("\nBase commands:\n");
+    APP_PRINT("  reset   system reset\n");
+    APP_PRINT("  clear   clear window\n");
+    APP_PRINT("  sys     system control\n");
+    APP_PRINT("  test    system blocks\n");
 
-    printf("\nFeature commands:\n");
+    APP_PRINT("\nFeature commands:\n");
 #ifdef ENABLE_I2C
-    printf("  i2c     i2c subsystem\n");
+    APP_PRINT("  i2c     i2c subsystem\n");
 #endif
 #ifdef ENABLE_DAC
-    printf("  dac     dac subsystem\n");
+    APP_PRINT("  dac     dac subsystem\n");
 #endif
 #ifdef ENABLE_ADC
-    printf("  adc     adc subsystem\n");
+    APP_PRINT("  adc     adc subsystem\n");
 #endif
 #ifdef ENABLE_CLK
-    printf("  clk     clock output\n");
+    APP_PRINT("  clk     clock output\n");
 #endif
 #ifdef ENABLE_GPS
-    printf("  gps     gps subsystem\n");
+    APP_PRINT("  gps     gps subsystem\n");
 #endif
 #ifdef ENABLE_PPS
-    printf("  pps     pps subsystem\n");
+    APP_PRINT("  pps     pps subsystem\n");
 #endif
 #ifdef ENABLE_PPS
-    printf("  count   Frequency counter\n");
+    APP_PRINT("  count   Frequency counter\n");
 #endif
 
-    putchar('\n');
+    APP_PRINT_CHAR('\n');
 
     return CLI_OK;
 }
@@ -823,11 +839,11 @@ static void sysTask(void *arg)
             break;
 
             case SYS_EVT_COUNT:
-            #ifdef ENABLE_COUNT
+            #if defined(ENABLE_COUNT) && defined(ENABLE_CLI)
                 if(sys.count_mode){
                     int int_part = count.integer;
                     int frac_part = (int)((count.integer - int_part) * 1000);
-                    printf("\r%d.%03d ", int_part, frac_part);
+                    APP_PRINT("\r%d.%03d ", int_part, frac_part);
                 }
             #endif
             break;
@@ -836,7 +852,7 @@ static void sysTask(void *arg)
                 if(sys.gps_tunnel){
                     const char *sentence = nmeaSentenceGet();
                     if(sentence){
-                        printf("%s", sentence);
+                        APP_PRINT("%s", sentence);
                     }
                 }
             #endif
@@ -861,15 +877,15 @@ static void logTask(void *arg)
 
     for( ;; ) {
         /* Print log data */
-#ifdef ENABLE_ADC
+#if defined(ENABLE_ADC) && defined(ENABLE_APP_PRINT)
         adcConversionStart(TRUE);
         if(sys.log_temp){
             float temp = tempRead();
-            printf("\rTemp %d.%d ", (int)temp, (int)(temp*10)%10);
+            APP_PRINT("\rTemp %d.%d ", (int)temp, (int)(temp*10)%10);
         }
 
         if(sys.log_vref){
-            //printf("Vrefint %ldmV", adcVoltageGet(ADC_CHANNEL_INTRV));
+            //APP_PRINT("Vrefint %ldmV", adcVoltageGet(ADC_CHANNEL_INTRV));
             plotAdc((const uint8_t[]){
                 ADC_CHANNEL_INTRV,
                 ADC_CHANNEL_VDD,
@@ -891,25 +907,25 @@ void app(void *arg)
 {
     (void)arg;
 
-    #ifdef BOARD_DK415
+    #ifdef ENABLE_APP_PRINT
     sysclock_t clocks;
     CLOCK_GetAll(&clocks);
 
-    putchar('\n');
+    APP_PRINT_CHAR('\n');
     // using encoding CP437
     titleLine('\xc9', '\xcd', '\xbb', 40);
-    putchar('\n');
-    printf("\xba gpsdo %s                           \xba\n", VERSION);
-    printf("\xba core speed\t%3dMHz                   \xba\n", (uint16_t)(clocks.cpu/1000000UL));
-    printf("\xba revision\t %c                       \xba\n", revisionGet());
-    printf("\xba pclk1 \t%3dMHz                   \xba\n", (uint16_t)(clocks.clk1/1000000UL));
-    printf("\xba pclk2 \t%3dMHz                   \xba\n", (uint16_t)(clocks.clk2/1000000UL));
-    printf("\xba adcclk\t%3dMHz                   \xba\n", (uint16_t)(clocks.clk3/1000000UL));
+    APP_PRINT_CHAR('\n');
+    APP_PRINT("\xba gpsdo %s                           \xba\n", VERSION);
+    APP_PRINT("\xba core speed\t%3dMHz                   \xba\n", (uint16_t)(clocks.cpu/1000000UL));
+    APP_PRINT("\xba revision\t %c                       \xba\n", revisionGet());
+    APP_PRINT("\xba pclk1 \t%3dMHz                   \xba\n", (uint16_t)(clocks.clk1/1000000UL));
+    APP_PRINT("\xba pclk2 \t%3dMHz                   \xba\n", (uint16_t)(clocks.clk2/1000000UL));
+    APP_PRINT("\xba adcclk\t%3dMHz                   \xba\n", (uint16_t)(clocks.clk3/1000000UL));
     titleLine('\xc8', '\xcd', '\xbc', 40);
-    putchar('\n');
+    APP_PRINT_CHAR('\n');
     #endif
 
-    memset(&sys, 0, sizeof(sys));
+    //memset(&sys, 0, sizeof(sys));
 
     #ifdef ENABLE_EEPROM
     eepromInit(sizeof(app_eep_t));
@@ -942,8 +958,10 @@ void app(void *arg)
 
     const app_tsk_t app_tasks [] = {
         {sysTask, "sys", configMINIMAL_STACK_SIZE, NULL, 1},
-        {cliTask, "cli", configMINIMAL_STACK_SIZE * 8, NULL, 1},
         {logTask, "log", configMINIMAL_STACK_SIZE, NULL, 1},
+        #ifdef ENABLE_CLI
+        {cliTask, "cli", configMINIMAL_STACK_SIZE * 8, NULL, 1},
+        #endif
     };
 
     uint8_t napptks = sizeof(app_tasks) / sizeof(app_tsk_t);
@@ -957,7 +975,7 @@ void app(void *arg)
             app_tasks[i].pvParameters,
             app_tasks[i].uxPriority,
             (happtsk + i)) != pdPASS){
-            printf("Task %s failed\n", app_tasks[i].pcName);
+            //APP_PRINT("Task %s failed\n", app_tasks[i].pcName);
         }
     }
 

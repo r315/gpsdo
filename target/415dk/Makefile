@@ -9,10 +9,11 @@ BOARD  ?=BOARD_DK415
 FEATURE_ENABLE +=ENABLE_SERIAL2
 FEATURE_ENABLE +=ENABLE_I2C
 FEATURE_ENABLE +=ENABLE_DAC
-FEATURE_ENABLE +=ENABLE_SPI
+FEATURE_ENABLE +=ENABLE_CFD
+#FEATURE_ENABLE +=ENABLE_SPI
 FEATURE_ENABLE +=ENABLE_ADC
 FEATURE_ENABLE +=ENABLE_CLI ENABLE_CLI_COLOR
-FEATURE_ENABLE +=ENABLE_GPS
+#FEATURE_ENABLE +=ENABLE_GPS
 FEATURE_ENABLE +=ENABLE_PPS
 FEATURE_ENABLE +=ENABLE_IOEXPANDER
 FEATURE_ENABLE +=ENABLE_COUNT
@@ -20,8 +21,8 @@ FEATURE_ENABLE +=ENABLE_COUNT
 #FEATURE_ENABLE +=ENABLE_EEPROM
 FEATURE_ENABLE +=ENABLE_DEBUG
 FEATURE_ENABLE +=ENABLE_DEBUG_BOARD
-FEATURE_ENABLE +=ENABLE_DEBUG_APP
-FEATURE_ENABLE +=ENABLE_CFD
+#FEATURE_ENABLE +=ENABLE_DEBUG_APP
+#FEATURE_ENABLE +=ENABLE_VCP #ENABLE_VCP_DUAL
 #######################################
 # paths
 #######################################
@@ -38,6 +39,7 @@ CMSIS_PATH 		=$(LIBEMB_PATH)/CMSIS
 
 MIDDLEWARE_PATH =../../Middlewares
 FREERTOS_PATH =$(MIDDLEWARE_PATH)/FreeRTOS
+USBSTACK_PATH =$(MIDDLEWARE_PATH)/USB
 
 #######################################
 # Includes
@@ -56,6 +58,8 @@ $(APP_PATH) \
 $(MIDDLEWARE_PATH)/cli-simple \
 $(FREERTOS_PATH)/include \
 $(FREERTOS_PATH)/portable/GCC/ARM_CM3 \
+$(USBSTACK_PATH)/usb_drivers/inc \
+$(USBSTACK_PATH)/usbd_class/cdc \
 
 AS_INCLUDES =\
 
@@ -83,15 +87,36 @@ $(FREERTOS_PATH)/timers.c \
 $(FREERTOS_PATH)/portable/GCC/ARM_CM3/port.c \
 $(FREERTOS_PATH)/portable/MemMang/heap_4.c \
 
+USBSTACK =\
+$(USBSTACK_PATH)/usb_drivers/src/usb_core.c \
+$(USBSTACK_PATH)/usb_drivers/src/usbd_core.c \
+$(USBSTACK_PATH)/usb_drivers/src/usbd_int.c \
+$(USBSTACK_PATH)/usb_drivers/src/usbd_sdr.c \
+
 LIB_SOURCES = \
-$(APP_PATH)/syscalls.c \
-$(LIBEMB_PATH)/lib/src/debug.c \
-$(LIBEMB_PATH)/lib/src/strfunc.c \
-$(LIBEMB_PATH)/lib/src/stimer.c \
 $(FREERTOS) \
+$(LIBEMB_PATH)/lib/src/stimer.c \
 
 APP_SOURCES = \
 $(APP_PATH)/app.c \
+
+ifneq ($(filter ENABLE_VCP_DUAL, $(FEATURE_ENABLE)),)
+USBSTACK +=$(USBSTACK_PATH)/usbd_class/cdc/cdc_dual_class.c
+USBSTACK +=$(USBSTACK_PATH)/usbd_class/cdc/cdc_dual_desc.c
+else
+USBSTACK +=$(USBSTACK_PATH)/usbd_class/cdc/cdc_class.c
+USBSTACK +=$(USBSTACK_PATH)/usbd_class/cdc/cdc_desc.c
+endif
+
+ifneq ($(filter ENABLE_VCP, $(FEATURE_ENABLE)),)
+LIB_SOURCES +=$(USBSTACK)
+DRV_SOURCES +=$(DRIVER_PATH)/usb/usb_at32f4xx.c
+endif
+
+ifneq ($(filter ENABLE_DEBUG, $(FEATURE_ENABLE)),)
+LIB_SOURCES +=$(LIBEMB_PATH)/lib/src/debug.c
+LIB_SOURCES +=$(LIBEMB_PATH)/lib/src/strfunc.c
+endif
 
 ifneq ($(filter ENABLE_I2C, $(FEATURE_ENABLE)),)
 DRV_SOURCES +=$(DRIVER_PATH)/i2c/i2c_at32f4xx.c
@@ -103,6 +128,7 @@ endif
 
 ifneq ($(filter ENABLE_CLI, $(FEATURE_ENABLE)),)
 LIB_SOURCES +=$(MIDDLEWARE_PATH)/cli-simple/cli_simple.c
+APP_SOURCES +=$(APP_PATH)/syscalls.c
 endif
 
 ifneq ($(filter ENABLE_GPS, $(FEATURE_ENABLE)),)
@@ -151,7 +177,7 @@ MCU =-mcpu=$(CORE) -mthumb
 ifdef RELEASE
 GIT_TAG :=$(shell git describe --abbrev=0 --tags 2>/dev/null || true)
 VERSION :=VERSION_STRING=\"$(GIT_TAG)\"
-OPT   =-O2
+OPT   =-Os
 else
 OPT   =-O0 -g -gdwarf-2 -Wall -Wextra
 endif
@@ -173,9 +199,9 @@ LDFLAGS  =$(MCU) $(SPECS) -Wl,-Map=$(BUILD_DIR)/$(TARGET).map,-gc-sections,-cref
 LIBDIR =
 ifdef SEMIHOSTING
 SPECS =--specs=rdimon.specs
-LDLIBS =-nostartfiles -lc -lrdimon #-nostdlib
+LDLIBS =-nostartfiles -lc -lrdimon
 else
-SPECS=--specs=nano.specs #--specs=nosys.specs
+SPECS +=--specs=nano.specs
 LIBS =
 endif
 

@@ -7,23 +7,27 @@
 extern int errno;
 static char * stack_ptr __asm("sp");
 
+#define SYSCALLS_WRITE  uart1_write
+#define SYSCALLS_READ   uart1_read
+#define SYSCALLS_AVAILABLE  uart1_available
+
 __attribute__((weak)) int _write(int file, char *ptr, int len) {
-    extern int uart1_write(const char *buf, int len);
+    extern int SYSCALLS_WRITE(const char *buf, int len);
     if(file != 1){
         return 0;
     }
-	return uart1_write(ptr, len);;
+	return SYSCALLS_WRITE(ptr, len);;
 }
 
 __attribute__((weak)) int _read(int file, char *ptr, int len) {
-    extern int uart1_read(char *buf, int len);
-    extern int uart1_available(void);
+    extern int SYSCALLS_READ(char *buf, int len);
+    extern int SYSCALLS_AVAILABLE(void);
     if(file == 0){
-        while(uart1_available() == 0);
-        uart1_read(ptr, 1);
+        while(SYSCALLS_AVAILABLE() == 0);
+        SYSCALLS_READ(ptr, 1);
         return 1;
     }
-    return uart1_read(ptr, len);
+    return SYSCALLS_READ(ptr, len);
 }
 
 int _getpid(void) { return 1; }

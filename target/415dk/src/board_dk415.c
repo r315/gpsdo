@@ -1173,9 +1173,8 @@ int main(void)
     */
     if (RCC->CTRLSTS)
     {
-        uint8_t reset = RCC->CTRLSTS >> 24;
+        DBG_BOARD_WRN("Reset reason: 0x%x ", RCC->CTRLSTS >> 24);
         RCC->CTRLSTS = RCC_CTRLSTS_RSTFC;
-        DBG_BOARD_WRN("Reset reason: 0x%x ", reset);
     }
 
     GPIO_Config(CLK_SEL_PIN, GPO_LS);
