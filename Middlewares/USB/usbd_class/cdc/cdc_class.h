@@ -78,7 +78,7 @@ typedef struct
     uint8_t req;
     uint16_t rxlen;
     uint16_t txlen;
-    void(*rx_cb)(uint16_t);
+    void(*rx_cb)(uint8_t*, uint16_t);
     uint8_t cmd[USBD_CDC_CMD_MAXPACKET_SIZE];
     uint8_t rx_buff[USBD_CDC_OUT_MAXPACKET_SIZE];
 }cdc_struct_type;
@@ -96,7 +96,7 @@ extern usbd_class_handler_type cdc_class_handler;
 uint32_t usb_vcp_write(void *udev, const uint8_t* data, uint32_t len);
 uint32_t usb_vcp_read(void *udev, uint8_t* data);
 uint32_t usb_vcp_available(void *udev);
-void usb_vcp_rx_callback_set(void *udev, void (*cb)(uint16_t));
+void usb_vcp_rx_callback_set(void *udev, void (*cb)(uint8_t*, uint16_t));
 
 /**
   * @}

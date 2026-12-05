@@ -6,7 +6,8 @@ BOARD  ?=BOARD_DK415
 #######################################
 # Features
 #######################################
-FEATURE_ENABLE +=ENABLE_SERIAL2
+#FEATURE_ENABLE +=ENABLE_SERIAL2
+#FEATURE_ENABLE +=ENABLE_SERIAL3
 FEATURE_ENABLE +=ENABLE_I2C
 FEATURE_ENABLE +=ENABLE_DAC
 FEATURE_ENABLE +=ENABLE_CFD
@@ -22,7 +23,7 @@ FEATURE_ENABLE +=ENABLE_COUNT
 FEATURE_ENABLE +=ENABLE_DEBUG
 FEATURE_ENABLE +=ENABLE_DEBUG_BOARD
 #FEATURE_ENABLE +=ENABLE_DEBUG_APP
-#FEATURE_ENABLE +=ENABLE_VCP #ENABLE_VCP_DUAL
+FEATURE_ENABLE +=ENABLE_VCP #ENABLE_VCP_DUAL
 #######################################
 # paths
 #######################################
@@ -95,7 +96,6 @@ $(USBSTACK_PATH)/usb_drivers/src/usbd_sdr.c \
 
 LIB_SOURCES = \
 $(FREERTOS) \
-$(LIBEMB_PATH)/lib/src/stimer.c \
 
 APP_SOURCES = \
 $(APP_PATH)/app.c \

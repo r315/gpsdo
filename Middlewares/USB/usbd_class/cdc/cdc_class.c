@@ -109,7 +109,7 @@ uint32_t usb_vcp_available(void *udev)
  * @brief
  * @param cb
  */
-void usb_vcp_rx_callback_set(void *udev, void (*cb)(uint16_t))
+void usb_vcp_rx_callback_set(void *udev, void (*cb)(uint8_t*, uint16_t))
 {
     usbd_core_type *pudev = (usbd_core_type *)udev;
     cdc_struct_type *pcdc = (cdc_struct_type *)pudev->class_handler->pdata;
@@ -332,14 +332,14 @@ static usb_sts_type class_out_handler(void *udev, uint8_t ept_num)
 
     /* get endpoint receive data length  */
     pcdc->rxlen = usbd_get_recv_len(pudev, ept_num);
-
+    /* Pass data to callback if set otherwise
+     * usb_vcp_read must be called to prepare next receive
+     */
     if(pcdc->rx_cb){
-        pcdc->rx_cb(pcdc->rxlen);
-    }else{
-        /* discard data */
+        pcdc->rx_cb( pcdc->rx_buff, pcdc->rxlen);
+        /* prepare next receive */
         usbd_ept_recv(pudev, USBD_CDC_BULK_OUT_EPT, pcdc->rx_buff, USBD_CDC_OUT_MAXPACKET_SIZE);
     }
-
     return status;
 }
 

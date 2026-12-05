@@ -13,6 +13,12 @@
 #include "io_expander/pca9538.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "queue.h"
+#include "usb_core.h"
+#include "usbd_int.h"
+#include "cdc_class.h"
+#include "cdc_desc.h"
+#include "cdc_dual_desc.h"
 
 #ifdef ENABLE_DEBUG_BOARD
 #define DBG_TAG "BOARD : "
@@ -129,21 +135,17 @@ static nvdata_t fls_eep = {
     .nvb = {.size = 0, .next = NULL, .data = NULL}};
 #endif
 
-static serialbus_t uart1;
-static serialbus_t uart2;
-
-extern void UART_SetRxCb(serialbus_t *serialbus, void (*cb)(uint8_t));
-
 static QueueHandle_t serial1_queue;
 
+/**
+ * Serial1 can be uart1 or vcp
+ */
+#ifndef ENABLE_VCP
+static serialbus_t uart1;
 extern void UART_SetRxCb(serialbus_t *serialbus, void (*cb)(uint8_t));
 int uart1_available(void) { return UART_Available(&uart1); }
 int uart1_read(char *buf, int len) { return UART_Read(&uart1, (uint8_t *)buf, len); }
 int uart1_write(const char *buf, int len) { return UART_Write(&uart1, (const uint8_t *)buf, len); }
-int uart2_available(void) { return UART_Available(&uart2); }
-int uart2_read(char *buf, int len) { return UART_Read(&uart2, (uint8_t *)buf, len); }
-int uart2_write(const char *buf, int len) { return UART_Write(&uart2, (const uint8_t *)buf, len); }
-
 static void serial1RxHandler(uint8_t c){ xQueueSendFromISR(serial1_queue, &c, 0); }
 
 stdinout_t serial1 = {
@@ -151,10 +153,74 @@ stdinout_t serial1 = {
     .read = uart1_read,
     .write = uart1_write};
 
+#else
+#define ENABLE_USBD
+static otg_core_type otg_core;
+
+int vcp1_available(void) { return usb_vcp_available(&otg_core.dev); }
+int vcp1_read(char *buf, int len) {(void)len; return usb_vcp_read(&otg_core.dev, (uint8_t *)buf); }
+int vcp1_write(const char *buf, int len)
+{
+    if(usbd_connect_state_get(&otg_core.dev) != USB_CONN_STATE_CONFIGURED)
+        return 0;
+
+    while(usb_vcp_write(&otg_core.dev, (const uint8_t *)buf, len) == 0);
+
+    return len;
+}
+static void vcp1RxHandler(uint8_t *data, uint16_t len)
+{
+    for (uint16_t i = 0; i < len; i++){
+        xQueueSendFromISR(serial1_queue, &data[i], 0);
+    }
+}
+
+stdinout_t serial1 = {
+    .available = vcp1_available,
+    .read = vcp1_read,
+    .write = vcp1_write
+};
+
+static void vcpConnect(void *ptr)
+{
+    (void)ptr;
+
+    TickType_t xLastWakeTime = xTaskGetTickCount();
+    usbd_conn_state_type cur_state = USB_CONN_STATE_DEFAULT;
+
+    while(1){
+        if(usbd_connect_state_get(&otg_core.dev) != cur_state){
+            cur_state = usbd_connect_state_get(&otg_core.dev);
+            if(cur_state == USB_CONN_STATE_CONFIGURED){
+                usb_vcp_rx_callback_set(&otg_core.dev, vcp1RxHandler);
+            }
+        }
+        vTaskDelayUntil( &xLastWakeTime, pdMS_TO_TICKS(1000) );
+    }
+}
+
+/**
+ * Serial3 is only available with dual vcp
+ */
+#ifdef ENABLE_SERIAL3
+#endif
+#endif
+
+/**
+ * Serial2 is fixed to uart2
+ */
+#ifdef ENABLE_SERIAL2
+static serialbus_t uart2;
+
+int uart2_available(void) { return UART_Available(&uart2); }
+int uart2_read(char *buf, int len) { return UART_Read(&uart2, (uint8_t *)buf, len); }
+int uart2_write(const char *buf, int len) { return UART_Write(&uart2, (const uint8_t *)buf, len); }
+
 stdinout_t serial2 = {
     .available = uart2_available,
     .read = uart2_read,
     .write = uart2_write};
+#endif
 
 #ifdef ENABLE_SPI
 static spibus_t hspi;
@@ -1038,8 +1104,7 @@ int main(void)
     RCC->CTRL |= RCC_CTRL_HSEBYPS;
     int32_t sclk = SystemConfigPll(RCC_CFG_PLLRC_HSE, HSE_VALUE, 150000000);
 
-    if (sclk > 0)
-    {
+    if (sclk > 0) {
         SystemConfigClockSrc(RCC_CFG_SYSCLKSEL_PLL);
         SystemCoreClockUpdate();
     #ifdef ENABLE_CFD
@@ -1047,6 +1112,7 @@ int main(void)
     #endif
     }
 
+#ifndef ENABLE_VCP
     uart1.bus = UART_BUS0;
     uart1.speed = 115200;
     uart1.cfg_gpio = 1;
@@ -1054,12 +1120,13 @@ int main(void)
     UART_Init(&uart1);
     uart1_write("\e[2J\r", 5);
 
+    UART_SetRxCb(&uart1, serial1RxHandler);
+#endif
+
     serial1_queue = xQueueCreate(SERIAL1_QUEUE_SIZE, 1);
     if(!serial1_queue){
         DBG_BOARD_ERR("Serial1 Queue create");
     }
-
-    UART_SetRxCb(&uart1, serial1RxHandler);
 
 #if defined(ENABLE_DEBUG)
     dbg_init(&serial1);
@@ -1192,6 +1259,29 @@ int main(void)
 
     SCB->VTOR = FLASH_BASE;
 
+#ifdef ENABLE_VCP
+    /* Use HICK as USB clock */
+    // Disable DIV by 6
+    RCC->MISC |= RCC_MISC_HSI_DIV_EN;
+    // Rout HICK to USB
+    RCC->MISC2 |= RCC_MISC2_HSI_FOR_USB;
+    // Enable USB clock
+    RCC->AHBEN |= RCC_AHBEN_USBEN;
+    // Shoul output 3MHz signal
+    //CLOCK_Output(MCO_USB | (MCO_DIV_16 << 4));
+
+    usbd_init(&otg_core,
+        USB_FULL_SPEED_CORE_ID,
+        USB_ID,
+        &cdc_class_handler,
+        &cdc_desc_handler
+    );
+
+    GPIO_Config(PA_11, GPO_HS_AF);
+    GPIO_Config(PA_12, GPO_HS_AF);
+    NVIC_EnableIRQ(USBOTG_IRQn);
+#endif
+
     GPIO_Config(CLK_SEL_PIN, GPO_LS);
     GPIO_Config(CNT_SEL_PIN, GPO_LS);
 
@@ -1200,15 +1290,25 @@ int main(void)
     NVIC_SetPriority(TMR2_GLOBAL_IRQn, 15);
     NVIC_SetPriority(TMR1_BRK_TMR9_IRQn, 15);
     NVIC_SetPriority(TMR1_OV_TMR10_IRQn, 15);
+    NVIC_SetPriority(USBOTG_IRQn, 15);
 
     extern void app(void*);
 
     xTaskCreate(app,
-                "app",
-                configMINIMAL_STACK_SIZE,
-                NULL,
-                0,      // Lowest priority
-                NULL);
+        "app",
+        configMINIMAL_STACK_SIZE,
+        NULL,
+        0,      // Lowest priority
+        NULL);
+
+#if ENABLE_VCP
+    xTaskCreate(vcpConnect,
+        "usb connect",
+        configMINIMAL_STACK_SIZE,
+        NULL,
+        0,      // Lowest priority
+        NULL);
+#endif
 
     vTaskStartScheduler();
 
@@ -1267,7 +1367,7 @@ void TMR1_BRK_TMR9_IRQHandler(void)
 }
 #endif
 
-#ifdef ENABLE_CFD
+#if defined(ENABLE_CFD) && !defined(ENABLE_VCP)
 void NMI_Handler(void)
 {
     RCC->CFG = 0;               // Clear clock prescallers
@@ -1277,10 +1377,17 @@ void NMI_Handler(void)
 
     const char cfd_message [] = VT100_RED"\n\n!!!! HSE clock failure detected !!!!\n\n";
 
-    uart1_write(cfd_message, sizeof(cfd_message));
+    serial1.write(cfd_message, sizeof(cfd_message));
 
     RCC->CLKINT = RCC_CLKINT_HSECFDF;
 
     while(1){}
+}
+#endif
+
+#ifdef ENABLE_USBD
+void USBOTG_IRQHandler(void)
+{
+  usbd_irq_handler(&otg_core);
 }
 #endif

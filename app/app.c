@@ -123,6 +123,7 @@ static void titleLine(char start, char mid, char end, uint8_t len)
 
 #if defined(ENABLE_ADC) && defined(ENABLE_APP_PRINT)
 
+#if defined(ENABLE_SERIAL3)
 static size_t put_u32(char *p, uint32_t v)
 {
     char tmp[10]; size_t n = 0, i;
@@ -150,9 +151,10 @@ static int plotAdc(const uint8_t *channels, uint8_t count)
     }
     buf[len++] = '\n';
 
-    serial2.write(buf, len);
+    serial3.write(buf, len);
     return 0;
 }
+#endif
 
 /**
  * @brief Obtain external temperature using adc and k type thermistor
@@ -866,7 +868,7 @@ static void logTask(void *arg)
 
     for( ;; ) {
         /* Print log data */
-#if defined(ENABLE_ADC) && defined(ENABLE_APP_PRINT)
+#if defined(ENABLE_ADC) && defined(ENABLE_APP_PRINT) && defined(ENABLE_SERIAL3)
         adcConversionStart(TRUE);
         if(sys.log_temp){
             float temp = tempRead();
