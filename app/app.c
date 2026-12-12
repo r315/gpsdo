@@ -75,10 +75,6 @@ typedef struct app_state {
 
 static app_t sys;
 
-#if defined(ENABLE_I2C) && defined(ENABLE_CLI)
-static uint8_t i2c_device_addr;
-#endif
-
 #if defined(ENABLE_COUNT) && defined(ENABLE_CLI)
 static countres_t count;
 
@@ -235,14 +231,15 @@ static int i2cCmd(int argc, char **argv)
     uint8_t count;
     uint8_t read = 0;
     uint8_t i2c_buf[64];
+    static uint8_t i2c_device_addr;
 
     if(!strcmp("help", argv[1]) || argc == 1){
-        APP_PRINT("Usage: i2c <operation>\n");
-        APP_PRINT("\tscan              scan i2c bus\n");
-        APP_PRINT("\tslave <addr>      set slave address (0-7F) for read/write registers\n");
+        APP_PRINT("Usage: i2c <op>\n");
+        APP_PRINT("\tscan\n");
+        APP_PRINT("\tslave <addr>      slave address (0-7F) r/wr registers\n");
         APP_PRINT("\trd [count]        Read from current location, count (1-64)\n");
-        APP_PRINT("\trr <reg> [count]  Read register, reg (0-ff), count (1-64)\n");
-        APP_PRINT("\twr <reg> <data>   Write register, reg (0-ff), data (multiple)\n");
+        APP_PRINT("\trr <reg> [count]  reg (0-ff), count (1-64)\n");
+        APP_PRINT("\twr <reg> <data>   reg (0-ff), data [data n]\n");
         return CLI_OK;
     }
 
@@ -323,9 +320,7 @@ static int i2cCmd(int argc, char **argv)
 
             //vTaskDelay(1);
         }
-        APP_PRINT_CHAR('\n');
-
-        return CLI_OK;
+        return CLI_OK_LF;
     }
 
     return CLI_BAD_PARAM;
@@ -628,7 +623,6 @@ static int sysCmd(int argc, char **argv)
         APP_PRINT("  log <temp|adc|count> <0|1>   Log enable\n");
         APP_PRINT("  mco <src> <div>              Main clock output 0-15 0-15\n");
         APP_PRINT("  status\n");
-
         return CLI_OK;
     }
 
@@ -666,6 +660,7 @@ static int sysCmd(int argc, char **argv)
         //APP_PRINT(" ADC VREF   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
         //APP_PRINT(" VDD        : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV)); // Assemble voltage divider
     #ifdef ENABLE_COUNT
+        APP_PRINT(" Count mode : %s\n", countModeGet() == COUNT_CFG_DIRECT ? "direct" : "reciprocal");
         APP_PRINT(" Last count : %lu\n", count.integer);
     #endif
     #ifdef ENABLE_PPS
