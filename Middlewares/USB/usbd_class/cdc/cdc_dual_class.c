@@ -7,6 +7,7 @@
 static cdc_struct_type cdc_struct[2];
 /* port targeted by the pending EP0 OUT data stage */
 static uint8_t g_ctrl_port;
+static uint8_t g_port_select;
 
 /**
  * @brief
@@ -17,10 +18,19 @@ static uint8_t g_ctrl_port;
  */
 uint32_t usb_vcp_write(void *udev, const uint8_t* data, uint32_t len)
 {
-    (void)udev;
-    (void)data;
-    (void)len;
-    return 0;
+    usbd_core_type *pudev = (usbd_core_type *)udev;
+    cdc_struct_type *pcdc = (cdc_struct_type *)(pudev->class_handler->pdata) + g_port_select;
+    uint8_t in_ep = g_port_select ? USBD_CDC1_BULK_IN_EPT : USBD_CDC_BULK_IN_EPT;
+
+    if (pcdc->txlen) {
+        /* previous packet not transmitted yet */
+        return 0;
+    }
+
+    pcdc->txlen = len;
+    usbd_ept_send(pudev, in_ep, (uint8_t*)data, len);
+
+    return len;
 }
 
 /**
@@ -30,12 +40,25 @@ uint32_t usb_vcp_write(void *udev, const uint8_t* data, uint32_t len)
  * @param len
  * @return
  */
-uint32_t usb_vcp_read(void *udev, uint8_t* data, uint32_t len)
+uint32_t usb_vcp_read(void *udev, uint8_t* data)
 {
-    (void)udev;
-    (void)data;
-    (void)len;
-    return 0;
+    usbd_core_type *pudev = (usbd_core_type *)udev;
+    cdc_struct_type *pcdc = (cdc_struct_type *)(pudev->class_handler->pdata) + g_port_select;
+    uint8_t out_ep = g_port_select ? USBD_CDC1_BULK_OUT_EPT : USBD_CDC_BULK_OUT_EPT;
+
+    uint8_t tmp_len = pcdc->rxlen;
+
+    if (tmp_len == 0) {
+        return 0;
+    }
+
+    memcpy(data, pcdc->rx_buff, tmp_len);
+    /* start receiving next packet */
+    usbd_ept_recv(pudev, out_ep, pcdc->rx_buff, USBD_CDC_OUT_MAXPACKET_SIZE);
+
+    pcdc->rxlen = 0;
+
+    return tmp_len;
 }
 
 /**
@@ -45,10 +68,30 @@ uint32_t usb_vcp_read(void *udev, uint8_t* data, uint32_t len)
  */
 uint32_t usb_vcp_available(void *udev)
 {
-    (void)udev;
-    return 0;
+    usbd_core_type *pudev = (usbd_core_type *)udev;
+    cdc_struct_type *pcdc = (cdc_struct_type *)pudev->class_handler->pdata;
+
+    return pcdc[g_port_select].rxlen;
 }
 
+/**
+ * @brief
+ * @param cb
+ */
+void usb_vcp_rx_callback_set(void *udev, void (*cb)(uint8_t*, uint16_t))
+{
+    usbd_core_type *pudev = (usbd_core_type *)udev;
+    cdc_struct_type *pcdc = (cdc_struct_type *)pudev->class_handler->pdata;
+
+    pcdc[g_port_select].rx_cb = cb;
+}
+
+void usb_vcp_select(uint8_t port)
+{
+    if(port < 2){
+        g_port_select = port;
+    }
+}
 /**
   * @brief  Communication Interface Class Messages
   *
@@ -70,14 +113,9 @@ static void cdc_class_messages(cdc_struct_type *pcdc, uint8_t req, uint8_t *buff
             memcpy(buff, line_coding, sizeof(line_coding));
             break;
 
-        //case SET_LINE_CODING:
         /* discard line coding */
-        //break;
-        //case SET_CONTROL_LINE_STATE:
-        //if(pcdc->cdc_set_config){
-        //    pcdc->cdc_set_config(pudev, setup->wValue);
-        //}
-        //break;
+        case SET_LINE_CODING:
+        case SET_CONTROL_LINE_STATE:
         default:
             break;
     }
@@ -159,9 +197,11 @@ static usb_sts_type class_init_handler(void *udev)
     cdc_struct_type *pcdc = (cdc_struct_type *)pudev->class_handler->pdata;
 
     for(uint8_t i = 0; i < 2; i++){
-        pcdc[i].txlen = 1;
+        pcdc[i].txlen = 0;
         pcdc[i].rxlen = 0;
     }
+
+    g_port_select = 0;
 
     usbd_ept_open(pudev, USBD_CDC_INT_EPT, EPT_INT_TYPE, USBD_CDC_CMD_MAXPACKET_SIZE);
 
@@ -274,7 +314,7 @@ static usb_sts_type class_in_handler(void *udev, uint8_t ept_num)
             pcdc = (cdc_struct_type *)(pudev->class_handler->pdata);
             break;
         case USBD_CDC1_BULK_IN_EPT & 0x7F:
-            pcdc = ((cdc_struct_type *)(pudev->class_handler->pdata)) + 1;
+            pcdc = (cdc_struct_type *)(pudev->class_handler->pdata) + 1;
             break;
         default:
         /* notification endpoint: nothing to do */
@@ -282,7 +322,7 @@ static usb_sts_type class_in_handler(void *udev, uint8_t ept_num)
     }
 
     usbd_flush_tx_fifo(pudev, ept_num);
-    pcdc->tx_completed = 1;
+    pcdc->txlen = 0;
 
     return USB_OK;
 }
@@ -296,20 +336,19 @@ static usb_sts_type class_in_handler(void *udev, uint8_t ept_num)
 static usb_sts_type class_out_handler(void *udev, uint8_t ept_num)
 {
     usbd_core_type *pudev = (usbd_core_type *)udev;
-    uint8_t pcdc_idx = USBD_CDC_BULK_OUT_EPT == ept_num ? 0 : 1;
-    cdc_struct_type *pcdc = &((cdc_struct_type *)(pudev->class_handler->pdata))[pcdc_idx];
+    uint8_t pcdc_idx = (USBD_CDC_BULK_OUT_EPT == ept_num) ? 0 : 1;
+    cdc_struct_type *pcdc = (cdc_struct_type *)(pudev->class_handler->pdata) + pcdc_idx;
 
     pcdc->rxlen = usbd_get_recv_len(pudev, ept_num);
 
-    /* --- Echo --- */
-    if (pcdc->tx_completed)
-    {
-        pcdc->tx_completed = 0;
-        uint8_t in_ept = pcdc_idx ? USBD_CDC1_BULK_IN_EPT : USBD_CDC_BULK_IN_EPT;
-        usbd_ept_send(pudev, in_ept, pcdc->rx_buff, pcdc->rxlen);
+    /* Pass data to callback if set otherwise
+     * usb_vcp_read must be called to prepare next receive
+     */
+    if(pcdc->rx_cb){
+        pcdc->rx_cb( pcdc->rx_buff, pcdc->rxlen);
+        /* prepare next receive */
+        usbd_ept_recv(pudev, ept_num, pcdc->rx_buff, USBD_CDC_OUT_MAXPACKET_SIZE);
     }
-
-    usbd_ept_recv(pudev, ept_num, pcdc->rx_buff, USBD_CDC_OUT_MAXPACKET_SIZE);
 
     return USB_OK;
 }

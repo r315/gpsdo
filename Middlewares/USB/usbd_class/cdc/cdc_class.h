@@ -97,6 +97,7 @@ uint32_t usb_vcp_write(void *udev, const uint8_t* data, uint32_t len);
 uint32_t usb_vcp_read(void *udev, uint8_t* data);
 uint32_t usb_vcp_available(void *udev);
 void usb_vcp_rx_callback_set(void *udev, void (*cb)(uint8_t*, uint16_t));
+void usb_vcp_select(uint8_t port);
 
 /**
   * @}

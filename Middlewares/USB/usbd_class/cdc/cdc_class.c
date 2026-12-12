@@ -338,7 +338,7 @@ static usb_sts_type class_out_handler(void *udev, uint8_t ept_num)
     if(pcdc->rx_cb){
         pcdc->rx_cb( pcdc->rx_buff, pcdc->rxlen);
         /* prepare next receive */
-        usbd_ept_recv(pudev, USBD_CDC_BULK_OUT_EPT, pcdc->rx_buff, USBD_CDC_OUT_MAXPACKET_SIZE);
+        usbd_ept_recv(pudev, ept_num, pcdc->rx_buff, USBD_CDC_OUT_MAXPACKET_SIZE);
     }
     return status;
 }
