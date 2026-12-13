@@ -33,18 +33,6 @@ extern "C" {
 #define OFF                     FALSE
 #define ON                      TRUE
 
-#define LED_PIN                 PA_8
-#define LED_INIT                GPIO_Config(LED_PIN, GPO_LS);
-#define LED_OFF                 GPIO_Write(LED_PIN, GPIO_PIN_HIGH)
-#define LED_ON                  GPIO_Write(LED_PIN, GPIO_PIN_LOW)
-#define LED_TOGGLE              GPIO_Toggle(LED_PIN)
-
-#define DBG_PIN                 PC_15
-#define DBG_PIN_INIT            GPIO_Config(DBG_PIN, GPO_LS)
-#define DBG_PIN_HIGH            GPIO_Write(DBG_PIN, GPIO_PIN_HIGH)
-#define DBG_PIN_LOW             GPIO_Write(DBG_PIN, GPIO_PIN_LOW)
-#define DBG_PIN_TOGGLE          GPIO_Toggle(DBG_PIN)
-
 /* IO Expander */
 #define LED_PPS_B_Pos           2
 #define LED_PPS_B_MASK          (1 << LED_PPS_B_Pos)
@@ -91,11 +79,18 @@ extern "C" {
 #define CLK_SEL_PIN             PB_5    // Route SOC CLK or LO ro CLK output
 #define CNT_SEL_PIN             PB_4    // Route CLK IN or CLKO to counter gate
 #define PPS_SEL_PIN             PA_1    // Route SOC PPS or GPS PPS ro PPS output
+#define PPS_IN_PIN              PB_3    // Ref input for direct mode
 #define GPS_EN_PIN              PB_9    // Enable GPS module
 #define GPS_OUT_EN_PIN          PC_13   // Enable GPS PPS output to Ext clock input
+#define GATE_EN_PIN             PB_8    // Gate enable pin
+#define CLK_FS_PIN              PA_15   // Timer2 clock input
+#define CLK_FX_PIN              PA_0    // Timer1 clock input
+#define PPS_SYNC_PIN            PA_2    // Timer9 input capture
+#define MCO_PIN                 PA_8    // Main clock output
 
 /* FreeRTOS stuff */
 #define SERIAL1_QUEUE_SIZE      32
+#define SERIAL3_QUEUE_SIZE      32
 
 enum led_tag{
     LED_LOCK = 0,
@@ -147,6 +142,11 @@ enum gate_sel {
     GATE_SEL_EXT
 };
 
+enum gate_en {
+    GATE_EN_GPIO,
+    GATE_EN_TMR
+};
+
 enum pps_test {
     PPS_TEST_OFF = 0,
     PPS_TEST_ON
@@ -190,6 +190,8 @@ void countStart(void);
 void countStop(void);
 uint32_t countConfig(enum count_cfg cfg);
 void countGateSelect(enum gate_sel sel);
+enum count_cfg countModeGet(void);
+void countGateEn(enum gate_en);
 #endif
 
 uint16_t i2cWrite(uint8_t dev_addr, const uint8_t *data, uint16_t size);

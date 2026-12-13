@@ -485,6 +485,8 @@ uint32_t countConfig(enum count_cfg cfg)
         COUNTER_A->DIE = TMR_DIE_C2IE;
         // Enable interrupt
         NVIC_EnableIRQ(TMR2_GLOBAL_IRQn);
+        // Force gate open
+        countGateEn(GATE_EN_GPIO);
     }else{
         /**
          *  Reciprocal count implementation.
@@ -568,6 +570,8 @@ uint32_t countConfig(enum count_cfg cfg)
 
         // Enable interrupt
         NVIC_EnableIRQ(TMR1_OV_TMR10_IRQn);
+        // Give gate control to gate timer
+        countGateEn(GATE_EN_TMR);
     }
 
     return 1;
@@ -579,10 +583,8 @@ uint32_t countConfig(enum count_cfg cfg)
  */
 uint32_t countInit(void)
 {
-    GPIO_Config(PA_15, GPIO_REMAP_PA15_TMR2_EXT);
-    GPIO_Config(PA_0, GPIO_REMAP_PA0_TMR1_EXT);
-    GPIO_Config(PB_3, GPI_PD);
-    GPIO_Config(PB_8, GPO_HS_AF);
+    GPIO_Config(CLK_FS_PIN, GPIO_REMAP_PA15_TMR2_EXT);
+    GPIO_Config(CLK_FX_PIN, GPIO_REMAP_PA0_TMR1_EXT);
 
     CLOCK_Enable(COUNTER_A, ENABLE);
     CLOCK_Enable(COUNTER_B_LSB, ENABLE);
@@ -645,14 +647,36 @@ void countGateTimeSet(uint32_t ms)
     }
 }
 
+void countGateEn(enum gate_en en)
+{
+    if(en == GATE_EN_GPIO){
+        // Force external gate open
+        GPIO_Config(GATE_EN_PIN, GPO_LS);
+        GPIO_Write(GATE_EN_PIN, GPIO_PIN_HIGH);
+    }else{
+        GPIO_Write(GATE_EN_PIN, GPO_MS_AF);
+    }
+}
+
 /**
  * @brief Selects input to be counted
  *
- * @param sel
+ * @param sel   GATE_SEL_CLKO - Output clock
+ *              GATE_SEL_EXT  - External input clock
  */
 void countGateSelect(enum gate_sel sel)
 {
     GPIO_Write(CNT_SEL_PIN, sel);
+}
+
+/**
+ * @brief
+ */
+enum count_cfg countModeGet(void)
+{
+    return (COUNTER_A->DIE & TMR_DIE_C2IE) ?
+            COUNT_CFG_DIRECT :
+            COUNT_CFG_RECIPROCAL;
 }
 #endif
 
@@ -1130,12 +1154,6 @@ int main(void)
                    RCC_APB2EN_GPIOCEN | RCC_APB2EN_GPIOFEN | RCC_APB2EN_AFIOEN;
 
     AFIO->MAP = AFIO_MAP_SWJTAG_CONF_JTAGDISABLE;
-    // Configure basic gpio
-    LED_INIT;
-
-#ifdef ENABLE_DEBUG
-    DBG_PIN_INIT;
-#endif
 
     // Configure cpu and bus clock's
     SystemConfigClockSrc(RCC_CFG_SYSCLKSEL_HSI);
@@ -1330,6 +1348,8 @@ int main(void)
 
     GPIO_Config(CLK_SEL_PIN, GPO_LS);
     GPIO_Config(CNT_SEL_PIN, GPO_LS);
+    GPIO_Config(PPS_IN_PIN, GPO_MS_AF);
+    GPIO_Config(PPS_SYNC_PIN, GPI_PD);
 
     NVIC_SetPriorityGrouping(0);
     NVIC_SetPriority(USART1_IRQn, 15);
@@ -1369,7 +1389,7 @@ int main(void)
 // Direct count
 void TMR2_GLOBAL_IRQHandler(void)
 {
-    static uint32_t count_last_cap;
+    static uint32_t count_last_cap = 0;
     uint32_t Nx = COUNTER_A->CC2;
     COUNTER_A->STS = 0;
     counterHandler((countres_t)(Nx - count_last_cap));
