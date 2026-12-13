@@ -654,7 +654,7 @@ void countGateEn(enum gate_en en)
         GPIO_Config(GATE_EN_PIN, GPO_LS);
         GPIO_Write(GATE_EN_PIN, GPIO_PIN_HIGH);
     }else{
-        GPIO_Write(GATE_EN_PIN, GPO_MS_AF);
+        GPIO_Config(GATE_EN_PIN, GPO_MS_AF);
     }
 }
 
