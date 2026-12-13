@@ -12,7 +12,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
-#include "semphr.h"
+#include "timers.h"
 #include "debug.h"
 
 #ifndef VERSION
@@ -36,7 +36,8 @@
 #endif
 
 enum sys_evt {
-    SYS_EVT_PPS,
+    SYS_EVT_PPS_ON,
+    SYS_EVT_PPS_OFF,
     SYS_EVT_COUNT,
     SYS_EVT_OCXO,
     SYS_EVT_GPS,
@@ -100,9 +101,16 @@ static void countHandler(countres_t cnt)
 static void ppsHandler(void)
 {
     if(sapp.sys_ready){
-        enum sys_evt evt = SYS_EVT_PPS;
+        enum sys_evt evt = SYS_EVT_PPS_ON;
         xQueueSendFromISR(sapp.event, &evt, 0);
     }
+}
+
+static void ppsxTimer(TimerHandle_t xTimer)
+{
+    (void)xTimer;
+    enum sys_evt evt = SYS_EVT_PPS_OFF;
+    xQueueSendFromISR(sapp.event, &evt, 0);
 }
 #endif
 
@@ -888,6 +896,15 @@ static void sysTask(void *arg)
 {
     (void)arg;
     enum sys_evt evt;
+    TimerHandle_t ppsTimer;
+
+    ppsTimer = xTimerCreate(
+        "pps off timer",
+        pdMS_TO_TICKS(100),
+        pdFALSE,
+        NULL,
+        ppsxTimer
+    );
 
     sapp.event = xQueueCreate(4, 1);
     sapp.sys_ready = TRUE;
@@ -899,21 +916,26 @@ static void sysTask(void *arg)
         }
 
         switch(evt){
-            case SYS_EVT_PPS:
+            case SYS_EVT_PPS_ON:
             #ifdef ENABLE_I2C
-                static uint8_t pps_led_color;
-                pps_led_color = (pps_led_color < 6) ? pps_led_color + 1 : 1;
+                uint8_t pps_led_color = sapp.count_mode ? 0b110 : 0b011;
+                //pps_led_color = (pps_led_color < 6) ? pps_led_color + 1 : 1;
                 ledSet(LED_PPS_RGB, pps_led_color);
+                xTimerStart(ppsTimer, 0);
             #endif
+            break;
+
+            case SYS_EVT_PPS_OFF:
+                ledSet(LED_PPS_RGB, 0);
             break;
 
             case SYS_EVT_COUNT:
             // convergence logic
-            if(!sapp.count_mode){
-                sapp.count.integer = (int)sapp.count.fp;
-                countStart();
-                APP_PRINT("\r%u", sapp.count.integer);
-            }
+            //if(!sapp.count_mode){
+            //    sapp.count.integer = (int)sapp.count.fp;
+                //APP_PRINT("\r%u", sapp.count.integer);
+            //}
+            countStart();
             break;
 
             case SYS_EVT_GPS:
@@ -934,7 +956,7 @@ static void sysTask(void *arg)
         }
 
         TickType_t elapsed_ticks = xTaskGetTickCount() - start_ticks;
-        sapp.up_time += pdTICKS_TO_MS(elapsed_ticks);;
+        sapp.up_time += pdTICKS_TO_MS(elapsed_ticks);
     }
 }
 
