@@ -42,6 +42,12 @@ enum sys_evt {
     SYS_EVT_GPS,
 };
 
+typedef struct app_eep {
+    uint32_t gps_serial_speed;
+    uint32_t ocxo_dac_cal;
+    uint32_t clk_out_freq;
+}app_eep_t;
+
 typedef struct app_tsk {
     TaskFunction_t pxTaskCode;
     const char * const pcName;
@@ -49,12 +55,6 @@ typedef struct app_tsk {
     void * const pvParameters;
     UBaseType_t uxPriority;
 }app_tsk_t;
-
-typedef struct app_eep {
-    uint32_t gps_serial_speed;
-    uint32_t ocxo_dac_cal;
-    uint32_t clk_out_freq;
-}app_eep_t;
 
 typedef struct app_state {
     uint32_t log_temp    : 1;
@@ -73,17 +73,15 @@ typedef struct app_state {
     QueueHandle_t event;
 }app_t;
 
-static app_t sys;
+static app_t sapp;
 
 #if defined(ENABLE_COUNT) && defined(ENABLE_CLI)
-static countres_t count;
-
 static void countHandler(countres_t cnt)
 {
-    count = cnt;
-    if(sys.ready){
+    sapp.count = cnt;
+    if(sapp.sys_ready){
         enum sys_evt evt = SYS_EVT_COUNT;
-        xQueueSendFromISR(sys.event, &evt, 0);
+        xQueueSendFromISR(sapp.event, &evt, 0);
     }
 }
 #endif
@@ -91,9 +89,9 @@ static void countHandler(countres_t cnt)
 #ifdef ENABLE_PPS
 static void ppsHandler(void)
 {
-    if(sys.ready){
+    if(sapp.sys_ready){
         enum sys_evt evt = SYS_EVT_PPS;
-        xQueueSendFromISR(sys.event, &evt, 0);
+        xQueueSendFromISR(sapp.event, &evt, 0);
     }
 }
 #endif
@@ -484,8 +482,8 @@ static int countCmd(int argc, char **argv)
     }
 
     if(CLI_IS_PARM_1("mode")){
-        sys.count_mode = !!(argv[2][0] == '1');
-        countConfig(sys.count_mode ?
+        sapp.count_mode = !!(argv[2][0] == '1');
+        countConfig(sapp.count_mode ?
             COUNT_CFG_DIRECT : COUNT_CFG_RECIPROCAL);
         return CLI_OK;
     }
@@ -560,7 +558,7 @@ static int gpsCmd(int argc, char **argv)
     }
 
     if(CLI_IS_PARM_2("tunnel")){
-        sys.gps_tunnel = !!(argv[3][0] == '1');
+        sapp.gps_tunnel = !!(argv[3][0] == '1');
         return CLI_OK;
     }
 
@@ -661,7 +659,7 @@ static int sysCmd(int argc, char **argv)
         //APP_PRINT(" VDD        : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV)); // Assemble voltage divider
     #ifdef ENABLE_COUNT
         APP_PRINT(" Count mode : %s\n", countModeGet() == COUNT_CFG_DIRECT ? "direct" : "reciprocal");
-        APP_PRINT(" Last count : %lu\n", count.integer);
+        APP_PRINT(" Last count : %lu\n", sapp.count);
     #endif
     #ifdef ENABLE_PPS
         APP_PRINT(" PPS Out    : %s\n", ppsSelectGet() == PPS_SEL_GPS ? "GPS" : "SOC");
@@ -674,7 +672,7 @@ static int sysCmd(int argc, char **argv)
         // GPS Locked / PPS available
         // PLL status
         // ADC status
-        uint32_t totalSec   = sys.up_time / 1000;
+        uint32_t totalSec   = sapp.up_time / 1000;
         uint32_t totalHours = totalSec / 3600;
         uint8_t hh = totalHours;
         uint8_t mm = (totalSec / 60) % 60;
@@ -806,12 +804,12 @@ static void sysTask(void *arg)
     (void)arg;
     enum sys_evt evt;
 
-    sys.event = xQueueCreate(4, 1);
-    sys.ready = TRUE;
+    sapp.event = xQueueCreate(4, 1);
+    sapp.sys_ready = TRUE;
 
     for( ;; ){
         TickType_t start_ticks = xTaskGetTickCount();
-        if(xQueueReceive(sys.event, &evt, portMAX_DELAY) != pdPASS){
+        if(xQueueReceive(sapp.event, &evt, portMAX_DELAY) != pdPASS){
             continue;
         }
 
@@ -825,17 +823,17 @@ static void sysTask(void *arg)
             break;
 
             case SYS_EVT_COUNT:
-            #if defined(ENABLE_COUNT) && defined(ENABLE_CLI)
-                if(sys.count_mode){
-                    int int_part = count.integer;
-                    int frac_part = (int)((count.integer - int_part) * 1000);
-                    APP_PRINT("\r%d.%03d ", int_part, frac_part);
-                }
-            #endif
+            // convergence logic
+            if(!sapp.count_mode){
+                sapp.count.integer = (int)sapp.count.fp;
+                countStart();
+                APP_PRINT("\r%u", sapp.count.integer);
+            }
             break;
+
             case SYS_EVT_GPS:
             #ifdef ENABLE_GPS
-                if(sys.gps_tunnel){
+                if(sapp.gps_tunnel){
                     const char *sentence = nmeaSentenceGet();
                     if(sentence){
                         APP_PRINT("%s", sentence);
@@ -843,6 +841,7 @@ static void sysTask(void *arg)
                 }
             #endif
             break;
+
             case SYS_EVT_OCXO:
             break;
             default:
@@ -850,7 +849,7 @@ static void sysTask(void *arg)
         }
 
         TickType_t elapsed_ticks = xTaskGetTickCount() - start_ticks;
-        sys.up_time += pdTICKS_TO_MS(elapsed_ticks);;
+        sapp.up_time += pdTICKS_TO_MS(elapsed_ticks);;
     }
 }
 
@@ -911,14 +910,14 @@ void app(void *arg)
     APP_PRINT_CHAR('\n');
     #endif
 
-    //memset(&sys, 0, sizeof(sys));
+    memset(&sapp, 0, sizeof(app_t));
 
     #ifdef ENABLE_EEPROM
     eepromInit(sizeof(app_eep_t));
     #endif
 
     #ifdef ENABLE_DAC
-    dacValueSet(2603); //sys.eep.ocxo_dac_cal);
+    dacValueSet(2603); //sapp.eep.ocxo_dac_cal);
     dacEnable(1);
     #endif
 
