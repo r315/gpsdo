@@ -19,7 +19,7 @@
 #define VERSION "vx.x.x"
 #endif
 
-#define SYS_LOG_TICK          100   /* ms */
+#define LOG_DEFAULT_INTERVAL  100   /* ms */
 #define WDT_TIMEOUT           3000  /* ms */
 #define ENABLE_APP_PRINT
 
@@ -57,20 +57,30 @@ typedef struct app_tsk {
 }app_tsk_t;
 
 typedef struct app_state {
-    uint32_t log_temp    : 1;
-    uint32_t log_vref    : 1;
-    uint32_t log_count   : 1;
-    uint32_t log_pps     : 1;
-    uint32_t log_vocxo   : 1;
-    uint32_t count_mode  : 1;
-    uint32_t gps_fix     : 1;
-    uint32_t gps_tunnel  : 1;
-    uint32_t ready       : 1;
+    uint8_t sys_ready   : 1;
+    uint8_t count_mode  : 1;
+    uint8_t gps_fix     : 1;
+    uint8_t gps_tunnel  : 1;
+    uint8_t sys_unused  : 4;
 
-    app_eep_t eep;
+    union {
+        uint8_t log_flags;
+        struct {
+            uint8_t temp    : 1;
+            uint8_t vref    : 1;
+            uint8_t count   : 1;
+            uint8_t pps     : 1;
+            uint8_t vocxo   : 1;
+            uint8_t log_unused : 3;
+        }log;
+    };
+
+    uint32_t log_interval;
     uint32_t log_tick;
     uint64_t up_time;
     QueueHandle_t event;
+    app_eep_t eep;
+    countres_t count;
 }app_t;
 
 static app_t sapp;
@@ -118,27 +128,33 @@ static void titleLine(char start, char mid, char end, uint8_t len)
 #if defined(ENABLE_ADC) && defined(ENABLE_APP_PRINT)
 
 #if defined(ENABLE_SERIAL3)
-static size_t put_u32(char *p, uint32_t v)
+static uint8_t put_u32(char *p, uint32_t v)
 {
-    char tmp[10]; size_t n = 0, i;
+    char tmp[10]; uint8_t n = 0, i;
     do { tmp[n++] = '0' + v % 10; v /= 10; } while (v);
     for (i = 0; i < n; i++) p[i] = tmp[n - 1 - i];
     return n;
 }
 
-static size_t put_i32(char *p, int32_t v)
+static uint8_t put_i32(char *p, int32_t v)
 {
     if (v < 0) { *p = '-'; return 1 + put_u32(p + 1, (uint32_t)(-(int64_t)v)); }
     return put_u32(p, (uint32_t)v);
 }
 
-static int plotAdc(const uint8_t *channels, uint8_t count)
+static uint8_t put_time(char *p)
+{
+    p[0] = '$';
+    return put_u32(p + 1, pdTICKS_TO_MS(xTaskGetTickCount())) + 1;
+}
+
+static int logAdc(const uint8_t *channels, uint8_t count)
 {
     char buf[16 + count * 12];
-    size_t len = 0;
+    uint8_t len;
 
-    buf[len++] = '$';
-    len += put_u32(buf + len, pdTICKS_TO_MS(xTaskGetTickCount()));
+    len = put_time(buf);
+
     for (uint8_t i = 0; i < count; i++) {
         buf[len++] = ',';
         len += put_i32(buf + len, adcVoltageGet(channels[i]));
@@ -147,6 +163,43 @@ static int plotAdc(const uint8_t *channels, uint8_t count)
 
     serial3.write(buf, len);
     return 0;
+}
+
+static void logTemp(float temp)
+{
+    char buf[32];
+    uint8_t len = put_time(buf);
+    int i = (int)temp;
+    int d = (temp - i) * 100;
+
+    buf[len++] = ',';
+    len += put_u32(buf + len, i);
+    buf[len++] = '.';
+    len += put_u32(buf + len, d);
+    buf[len++] = '\n';
+
+    serial3.write(buf, len);
+}
+
+static void logCount(countres_t count, enum count_cfg mode)
+{
+    char buf[32];
+    int i, d;
+    uint8_t len = put_time(buf);
+    buf[len++] = ',';
+
+    if(mode == COUNT_CFG_DIRECT){
+        len += put_u32(buf + len, count.integer);
+    }else{
+        i = (int)count.fp;
+        d = (count.fp - i) * 1000;
+        len += put_u32(buf + len, i);
+        buf[len++] = '.';
+        len += put_u32(buf + len, d);
+    }
+
+    buf[len++] = '\n';
+    serial3.write(buf, len);
 }
 #endif
 
@@ -566,6 +619,45 @@ static int gpsCmd(int argc, char **argv)
 }
 #endif
 
+#ifdef ENABLE_SERIAL3
+static int logCmd(int argc, char **argv)
+{
+    if(CLI_IS_PARM_1("help") || argc == 1){
+        APP_PRINT("Usage: log [args]\n");
+        APP_PRINT("  <temp|adc|count> <0|1> Log enable\n");
+        APP_PRINT("  rate <ms> Data rate in ms\n");
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("stop")){
+        sapp.log_flags = 0;
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("temp")){
+        sapp.log.temp = !!(argv[2][0] == '1');
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("adc")){
+        sapp.log.vref = !!(argv[2][0] == '1');
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("count")){
+        sapp.log.count = !!(argv[2][0] == '1');
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("rate")){
+        CLI_GET_INT_PARM(2, sapp.log_interval);
+        return CLI_OK;
+    }
+
+    return CLI_BAD_PARAM;
+}
+#endif
+
 #ifdef ENABLE_PPS
 static int ppsCmd(int argc, char **argv)
 {
@@ -618,7 +710,6 @@ static int sysCmd(int argc, char **argv)
 {
     if(CLI_IS_PARM_1("help") || argc == 1){
         APP_PRINT("Usage: sys [args]\n");
-        APP_PRINT("  log <temp|adc|count> <0|1>   Log enable\n");
         APP_PRINT("  mco <src> <div>              Main clock output 0-15 0-15\n");
         APP_PRINT("  status\n");
         return CLI_OK;
@@ -636,18 +727,6 @@ static int sysCmd(int argc, char **argv)
         }
     #endif
         return CLI_OK;
-    }
-
-    if(CLI_IS_PARM_1("log")){
-        if(CLI_IS_PARM_2("temp")){
-            sys.log_temp = !!(argv[3][0] == '1');
-            return CLI_OK;
-        }
-
-        if(CLI_IS_PARM_2("adc")){
-            sys.log_vref = !!(argv[3][0] == '1');
-            return CLI_OK;
-        }
     }
 
     if(CLI_IS_PARM_1("status")){
@@ -746,6 +825,9 @@ static int helpCmd(int argc, char **argv)
 #ifdef ENABLE_PPS
     APP_PRINT("  count   Frequency counter\n");
 #endif
+#ifdef ENABLE_SERIAL3
+    APP_PRINT("  log     Data logging\n");
+#endif
 
     APP_PRINT_CHAR('\n');
 
@@ -779,6 +861,9 @@ cli_command_t cli_cmds [] = {
 #endif
 #ifdef ENABLE_PPS
     {"pps", ppsCmd},
+#endif
+#ifdef ENABLE_SERIAL3
+    {"log", logCmd},
 #endif
 };
 
@@ -860,26 +945,28 @@ static void logTask(void *arg)
 
     xLastWakeTime = xTaskGetTickCount();
 
+    sapp.log_interval = LOG_DEFAULT_INTERVAL;
+
     for( ;; ) {
         /* Print log data */
-#if defined(ENABLE_ADC) && defined(ENABLE_APP_PRINT) && defined(ENABLE_SERIAL3)
+#if defined(ENABLE_APP_PRINT) && defined(ENABLE_SERIAL3)
         adcConversionStart(TRUE);
-        if(sys.log_temp){
-            float temp = tempRead();
-            APP_PRINT("\rTemp %d.%d ", (int)temp, (int)(temp*10)%10);
-        }
 
-        if(sys.log_vref){
+        if(sapp.log.temp){
+            logTemp(tempRead());
+        }else if(sapp.log.vref){
             //APP_PRINT("Vrefint %ldmV", adcVoltageGet(ADC_CHANNEL_INTRV));
-            plotAdc((const uint8_t[]){
+            logAdc((const uint8_t[]){
                 ADC_CHANNEL_INTRV,
                 ADC_CHANNEL_VDD,
                 ADC_CHANNEL_OXCO_VCC,
                 ADC_CHANNEL_DAC_FB
             }, 4);
+        }else if(sapp.log.count){
+            logCount(sapp.count, sapp.count_mode);
         }
 #endif
-        vTaskDelayUntil( &xLastWakeTime, pdMS_TO_TICKS( SYS_LOG_TICK ) );
+        vTaskDelayUntil( &xLastWakeTime, pdMS_TO_TICKS( sapp.log_interval ) );
     }
 }
 
