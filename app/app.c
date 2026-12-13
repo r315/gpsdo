@@ -435,7 +435,7 @@ static int clockGenCmd(int argc, char **argv)
 
     if(!strcmp("trim", argv[1])){
         if(CLI_Ia2i(argv[2], &value)){
-            //freq = (10000000 - 1000) * SI5351_FREQ_MULT;
+            //freq = (OCXO_FREQUENCY - 1000) * SI5351_FREQ_MULT;
             //parseFreq(&freq, argv[3]);
             int32_t val2 = 0;
             freq = 0;
@@ -1018,7 +1018,7 @@ void app(void *arg)
 
     WDT_Init(WDT_TIMEOUT);
 
-    clockFrequencySet(10000000);
+    clockFrequencySet(OCXO_FREQUENCY);
     clockSelect(CLK_SEL_SOC);
     countGateSelect(GATE_SEL_CLKO);
 

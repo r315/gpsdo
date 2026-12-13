@@ -33,6 +33,8 @@ extern "C" {
 #define OFF                     FALSE
 #define ON                      TRUE
 
+#define OCXO_FREQUENCY          10000000UL
+
 /* IO Expander */
 #define LED_PPS_B_Pos           2
 #define LED_PPS_B_MASK          (1 << LED_PPS_B_Pos)

@@ -1411,7 +1411,7 @@ void TMR1_OV_TMR10_IRQHandler(void)
      *
      */
 
-    count.fp = Nx.fp/Ns.fp * 10000000UL;
+    count.fp = Nx.fp/Ns.fp * OCXO_FREQUENCY;
 
     // Reset timers
     COUNTER_A->EVEG = TMR_EVEG_UEVG;
