@@ -1413,19 +1413,19 @@ void TMR1_BRK_TMR9_IRQHandler(void)
 }
 #endif
 
-#if defined(ENABLE_CFD) && !defined(ENABLE_VCP)
+#if defined(ENABLE_CFD)
 void NMI_Handler(void)
 {
+    const char cfd_message [] = VT100_RED"\n\n!!!! HSE clock failure detected !!!!\n\n";
+
+    #if !defined(ENABLE_VCP)
     RCC->CFG = 0;               // Clear clock prescallers
     USART1->BAUDR = HSI_VALUE / 115200;
     USART1->CTRL1 = 0x2008;
     GPIOA->CTRLH = 0x88844494;  // Cfg PA9 as AF
-
-    const char cfd_message [] = VT100_RED"\n\n!!!! HSE clock failure detected !!!!\n\n";
+    #endif
 
     serial1.write(cfd_message, sizeof(cfd_message));
-
-    RCC->CLKINT = RCC_CLKINT_HSECFDF;
 
     while(1){}
 }
