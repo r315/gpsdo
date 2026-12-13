@@ -157,17 +157,20 @@ stdinout_t serial1 = {
 #define ENABLE_USBD
 static otg_core_type otg_core;
 
-int vcp1_available(void) { return usb_vcp_available(&otg_core.dev); }
-int vcp1_read(char *buf, int len) {(void)len; return usb_vcp_read(&otg_core.dev, (uint8_t *)buf); }
-int vcp1_write(const char *buf, int len)
+int vcp_available(void) { return usb_vcp_available(&otg_core.dev); }
+int vcp_read(uint8_t *buf) { return usb_vcp_read(&otg_core.dev, buf);}
+int vcp_write(const char *buf, int len)
 {
     if(usbd_connect_state_get(&otg_core.dev) != USB_CONN_STATE_CONFIGURED)
         return 0;
 
-    while(usb_vcp_write(&otg_core.dev, (const uint8_t *)buf, len) == 0);
+    while(usb_vcp_write(&otg_core.dev, (const uint8_t *)buf, len) == 0){
+        //taskYIELD();
+    }
 
     return len;
 }
+
 static void vcp1RxHandler(uint8_t *data, uint16_t len)
 {
     for (uint16_t i = 0; i < len; i++){
@@ -175,13 +178,47 @@ static void vcp1RxHandler(uint8_t *data, uint16_t len)
     }
 }
 
+#if ENABLE_VCP_DUAL
+int vcp1_available(void) { usb_vcp_select(0); return vcp_available(); }
+int vcp1_read(char *buf, int len) { (void)len; usb_vcp_select(0); return vcp_read((uint8_t *)buf);}
+int vcp1_write(const char *buf, int len){usb_vcp_select(0); return vcp_write(buf, len);}
+#else
+int vcp1_available(void) { return vcp_available(); }
+int vcp1_read(char *buf, int len) { (void)len; return vcp_read((uint8_t *)buf); }
+int vcp1_write(const char *buf, int len){ return vcp_write(buf, len); }
+#endif
+
 stdinout_t serial1 = {
     .available = vcp1_available,
     .read = vcp1_read,
     .write = vcp1_write
 };
 
-static void vcpConnect(void *ptr)
+/**
+ * Serial3 is only available with dual vcp
+ */
+#ifdef ENABLE_VCP_DUAL
+static QueueHandle_t serial3_queue;
+
+int vcp2_available(void) { usb_vcp_select(1); return vcp_available(); }
+int vcp2_read(char *buf, int len) { (void)len; usb_vcp_select(1); return vcp_read((uint8_t *)buf); }
+int vcp2_write(const char *buf, int len){ usb_vcp_select(1); return vcp_write(buf, len); }
+
+static void vcp2RxHandler(uint8_t *data, uint16_t len)
+{
+    for (uint16_t i = 0; i < len; i++){
+        xQueueSendFromISR(serial3_queue, &data[i], 0);
+    }
+}
+
+stdinout_t serial3 = {
+    .available = vcp2_available,
+    .read = vcp2_read,
+    .write = vcp2_write
+};
+#endif
+
+static void vcpConnectTask(void *ptr)
 {
     (void)ptr;
 
@@ -192,18 +229,20 @@ static void vcpConnect(void *ptr)
         if(usbd_connect_state_get(&otg_core.dev) != cur_state){
             cur_state = usbd_connect_state_get(&otg_core.dev);
             if(cur_state == USB_CONN_STATE_CONFIGURED){
+                #ifdef ENABLE_VCP_DUAL
+                usb_vcp_select(0);
                 usb_vcp_rx_callback_set(&otg_core.dev, vcp1RxHandler);
+                usb_vcp_select(1);
+                usb_vcp_rx_callback_set(&otg_core.dev, vcp2RxHandler);
+                #else
+                usb_vcp_rx_callback_set(&otg_core.dev, vcp1RxHandler);
+                #endif
             }
         }
         vTaskDelayUntil( &xLastWakeTime, pdMS_TO_TICKS(1000) );
     }
 }
 
-/**
- * Serial3 is only available with dual vcp
- */
-#ifdef ENABLE_SERIAL3
-#endif
 #endif
 
 /**
@@ -1128,6 +1167,13 @@ int main(void)
         DBG_BOARD_ERR("Serial1 Queue create");
     }
 
+#ifdef ENABLE_VCP_DUAL
+    serial3_queue = xQueueCreate(SERIAL3_QUEUE_SIZE, 1);
+    if(!serial3_queue){
+        DBG_BOARD_ERR("Serial3 Queue create");
+    }
+#endif
+
 #if defined(ENABLE_DEBUG)
     dbg_init(&serial1);
     DBG_BOARD_INF("Debug started");
@@ -1302,7 +1348,7 @@ int main(void)
         NULL);
 
 #if ENABLE_VCP
-    xTaskCreate(vcpConnect,
+    xTaskCreate(vcpConnectTask,
         "usb connect",
         configMINIMAL_STACK_SIZE,
         NULL,

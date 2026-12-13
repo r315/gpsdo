@@ -163,8 +163,14 @@ typedef union{
 } countres_t;
 
 /* Global varaiables */
+/* Serial 1 used for debug/console */
 extern stdinout_t serial1;
+/* Serial 2 used for gps module communication */
 extern stdinout_t serial2;
+/* Serial 3 used for data logging */
+#ifdef ENABLE_VCP_DUAL
+extern stdinout_t serial3;
+#endif
 
 /* Exported functions */
 /* EEPROM API */
