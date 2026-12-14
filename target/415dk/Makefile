@@ -158,7 +158,7 @@ $(APP_SOURCES) \
 
 CPP_SOURCES = \
 
-LDSCRIPT :=AT32F415xB_FLASH.ld
+LDSCRIPT :=AT32F415x8.ld
 #######################################
 # Misc
 #######################################
