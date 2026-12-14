@@ -61,6 +61,7 @@ $(FREERTOS_PATH)/include \
 $(FREERTOS_PATH)/portable/GCC/ARM_CM3 \
 $(USBSTACK_PATH)/usb_drivers/inc \
 $(USBSTACK_PATH)/usbd_class/cdc \
+$(DRIVER_COMPONENT_PATH)/clock_gen/si5351 \
 
 AS_INCLUDES =\
 
@@ -142,6 +143,12 @@ ifneq ($(filter ENABLE_FLS_EEPROM, $(FEATURE_ENABLE)),)
 LIB_SOURCES +=$(LIBEMB_PATH)/lib/src/nvdata.c
 endif
 
+ifneq ($(filter ENABLE_CLOCK_GEN, $(FEATURE_ENABLE)),)
+LIB_SOURCES +=$(APP_PATH)/clock_gen.c
+DRV_SOURCES +=$(DRIVER_COMPONENT_PATH)/clock_gen/si5351/si5351.c
+endif
+
+
 
 C_SOURCES = \
 $(TARGET_SOURCES) \
@@ -164,6 +171,7 @@ HSE_VALUE=10000000UL \
 $(VERSION) \
 "UNUSED(__X)=(void)__X" \
 UART_RX_MODE=UART_MODE_INT \
+SI5351_XTAL_FREQ=24000000 \
 
 #######################################
 # CFLAGS
