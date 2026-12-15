@@ -651,9 +651,23 @@ void countStop(void)
  */
 void countGateTimeSet(uint32_t ms)
 {
+    if(ms < 100 || ms > 16000){
+        return;
+    }
+
     if(!(COUNTER_A->DIE & TMR_DIE_C2IE)){
         TIMER_GATE->AR = ms << 2;
     }
+}
+
+/**
+ * @brief Get current gate time
+ * @param
+ * @return time ms 100-16000
+ */
+uint32_t countGateTimeGet(void)
+{
+    return TIMER_GATE->AR >> 2;
 }
 
 void countGateEn(enum gate_en en)
@@ -762,9 +776,9 @@ static uint32_t ppsInit(void)
     // Enable timer
     TIMER_PPS->CTRL1 = TMR_CTRL1_CNTEN;
     // Config output pin
-    GPIO_Config(PA_3, GPO_HS_AF);
+    GPIO_Config(PPS_OUT_PIN, GPO_HS_AF);
     // Config input pin
-    GPIO_Config(PA_2, GPI_PD);
+    GPIO_Config(PPS_SYNC_PIN, GPI_PD);
     #endif /* ENABLE_PPS_RTC */
     return 1;
 }

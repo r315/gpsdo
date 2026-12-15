@@ -421,111 +421,33 @@ static int clockCmd(int argc, char **argv)
     return CLI_BAD_PARAM;
 }
 
-#if ENABLE_CLOCK_GEN
-static int clockGenCmd(int argc, char **argv)
-{
-#if 0
-    if(CLI_IS_PARM(1, "init")){
-        if(clock_gen_init() != CLOCK_OK){
-            APP_PRINT("Failed to initialize Si5351\n");
-        }
-    }
-
-    if (CLI_IS_PARM(1, "start")){
-        if(clock_gen_init() != CLOCK_OK){
-            APP_PRINT("Failed to initialize clock generator\n");
-            return CLI_OK;
-        }
-
-        if(CLI_GET_INT_PARM(2, value)){
-            if(parseFreq(&freq, argv[3])){
-                if(clock_gen_set_frequency(value, freq) == CLOCK_OK){
-                    return CLI_OK;
-                }
-            }
-        }
-
-        APP_PRINT("Usage: start <clk> <freq>\n");
-    }
-
-    if(!strcmp("trim", argv[1])){
-        if(CLI_Ia2i(argv[2], &value)){
-            //freq = (OCXO_FREQUENCY - 1000) * SI5351_FREQ_MULT;
-            //parseFreq(&freq, argv[3]);
-            int32_t val2 = 0;
-            freq = 0;
-            //CLI_Ia2i(argv[3], (int32_t*)&val2);
-            CLI_Ia2i(argv[3], (int32_t*)&freq);
-            freq *= SI5351_FREQ_MULT;
-            char c;
-            do{
-                APP_PRINT("%lu    \r", (uint32_t)(freq + val2));
-                c = getchar();
-                switch(c){
-                    case '+':  val2++; break;
-                    case '-':  val2--; break;
-                    case '1':  val2 -= 100; break;
-                    case '2':  val2 += 100; break;
-                    case '3':  val2 -= 1000; break;
-                    case '4':  val2 += 1000; break;
-                    //case 'r': freq = DAC_MAX_VAL >> 1; break;
-                    default: break;
-                }
-                Si5351_FreqSet((enum si5351_clock)value, freq + val2);
-            }while(c != 'q');
-        }
-    }
-
-    if(!strcmp("reset", argv[1])){
-        Si5351_Reset();
-    }
-
-     if(!strcmp("enable", argv[1])){
-        if(CLI_Ha2i(argv[2], (uint32_t*)&value)){
-            Si5351_ClockPwrSet((enum si5351_clock)value, 1);
-            Si5351_OutputEnableSet((enum si5351_clock)value, 1);
-        }
-    }
-
-    if(!strcmp("disable", argv[1])){
-        if(CLI_Ha2i(argv[2], (uint32_t*)&value)){
-            Si5351_ClockPwrSet((enum si5351_clock)value, 0);
-            Si5351_OutputEnableSet((enum si5351_clock)value, 0);
-        }
-    }
 /*
-    if (!strcmp("drive", argv[1])){
-        uint32_t val1, val2;
-        if(CLI_Ha2i(argv[2], &val1)){
-            if(CLI_Ha2i(argv[3], &val2)){
-                val2 &= 3;
-                Si5351_OutputDriveStrengthSet((enum si5351_clock)val1, (enum si5351_drive)val2);
-            }
+if(CLI_Ia2i(argv[2], &value)){
+    //freq = (OCXO_FREQUENCY - 1000) * SI5351_FREQ_MULT;
+    //parseFreq(&freq, argv[3]);
+    int32_t val2 = 0;
+    freq = 0;
+    //CLI_Ia2i(argv[3], (int32_t*)&val2);
+    CLI_Ia2i(argv[3], (int32_t*)&freq);
+    freq *= SI5351_FREQ_MULT;
+    char c;
+    do{
+        APP_PRINT("%lu    \r", (uint32_t)(freq + val2));
+        c = getchar();
+        switch(c){
+            case '+':  val2++; break;
+            case '-':  val2--; break;
+            case '1':  val2 -= 100; break;
+            case '2':  val2 += 100; break;
+            case '3':  val2 -= 1000; break;
+            case '4':  val2 += 1000; break;
+            //case 'r': freq = DAC_MAX_VAL >> 1; break;
+            default: break;
         }
-    }
-
-    if (!strcmp("clk-sel", argv[1])){
-        int32_t val1, val2;
-        if(CLI_Ia2i(argv[2], &val1)){
-            if(CLI_Ia2i(argv[3], &val2)){
-                Si5351_ClockSourceSet((enum si5351_clock)val1, (enum si5351_clock_source)val2);
-            }
-        }
-    }
-
-    if (!strcmp("clk-r-div", argv[1])){
-        int32_t val1, val2;
-        if(CLI_Ia2i(argv[2], &val1)){
-            if(CLI_Ia2i(argv[3], &val2)){
-                Si5351_ClockRdivSet((enum si5351_clock)val1, (enum si5351_clock_r_div)val2);
-            }
-        }
-    }
-*/
-#endif
-    return CLI_OK;
+        Si5351_FreqSet((enum si5351_clock)value, freq + val2);
+    }while(c != 'q');
 }
-#endif
+*/
 
 #ifdef ENABLE_COUNT
 static int countCmd(int argc, char **argv)
@@ -536,6 +458,7 @@ static int countCmd(int argc, char **argv)
         APP_PRINT("  stop\n");
         APP_PRINT("  mode <0|1>,\t0: Reciprocal, 1: Direct\n");
         APP_PRINT("  src <0|1>,\t0: CLK_OUT, 1: CLK_IN\n");
+        APP_PRINT("  gate [ms],\tGate time 100-16000\n");
         return CLI_OK;
     }
 
@@ -560,6 +483,16 @@ static int countCmd(int argc, char **argv)
     if(CLI_IS_PARM_1("src")){
         countGateSelect(argv[2][0] == '1' ?
             GATE_SEL_EXT : GATE_SEL_CLKO);
+        return CLI_OK;
+    }
+
+    if(CLI_IS_PARM_1("gate")){
+        int32_t ms;
+        if(CLI_GET_INT_PARM(2,ms)){
+            countGateTimeSet(ms);
+        }else{
+            APP_PRINT("%ums\n", countGateTimeGet());
+        }
         return CLI_OK;
     }
 
@@ -791,7 +724,6 @@ static int testCmd(int argc, char **argv)
     if(CLI_IS_PARM_1("help") || argc == 1){
         APP_PRINT("Usage: test [args]\n");
         APP_PRINT("  leds,      Cycle all leds\n");
-        APP_PRINT("  pps <0|1>, Route PPS_GPS to EXT_IN\n");
         return CLI_OK;
     }
 
@@ -807,8 +739,6 @@ static int testCmd(int argc, char **argv)
         return CLI_OK;
     }
 
-
-
     // ADC
     // DAC
     return CLI_BAD_PARAM;
@@ -821,8 +751,8 @@ static int helpCmd(int argc, char **argv)
     APP_PRINT("  reset   system reset\n");
     APP_PRINT("  clear   clear window\n");
     APP_PRINT("  sys     system control\n");
-    APP_PRINT("  test    system blocks\n");
     APP_PRINT("  clk     Clock output control\n");
+    APP_PRINT("  test    system blocks\n");
 
     APP_PRINT("\nFeature commands:\n");
 #ifdef ENABLE_I2C

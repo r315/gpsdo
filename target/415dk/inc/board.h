@@ -81,13 +81,14 @@ extern "C" {
 #define CLK_SEL_PIN             PB_5    // Route SOC CLK or LO ro CLK output
 #define CNT_SEL_PIN             PB_4    // Route CLK IN or CLKO to counter gate
 #define PPS_SEL_PIN             PA_1    // Route SOC PPS or GPS PPS ro PPS output
+#define PPS_OUT_PIN             PA_3    // PPS out pin
 #define PPS_IN_PIN              PB_3    // Ref input for direct mode
+#define PPS_SYNC_PIN            PA_2    // Timer9 input capture
 #define GPS_EN_PIN              PB_9    // Enable GPS module
 #define GPS_OUT_EN_PIN          PC_13   // Enable GPS PPS output to Ext clock input
 #define GATE_EN_PIN             PB_8    // Gate enable pin
 #define CLK_FS_PIN              PA_15   // Timer2 clock input
 #define CLK_FX_PIN              PA_0    // Timer1 clock input
-#define PPS_SYNC_PIN            PA_2    // Timer9 input capture
 #define MCO_PIN                 PA_8    // Main clock output
 
 /* FreeRTOS stuff */
@@ -188,6 +189,7 @@ enum clk_sel clockSelectGet(void);
 #ifdef ENABLE_COUNT
 void countEocSet(void(*cb)(countres_t));
 void countGateTimeSet(uint32_t ms);
+uint32_t countGateTimeGet(void);
 void countStart(void);
 void countStop(void);
 uint32_t countConfig(enum count_cfg cfg);
