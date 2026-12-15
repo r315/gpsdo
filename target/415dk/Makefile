@@ -18,12 +18,13 @@ FEATURE_ENABLE +=ENABLE_CLI ENABLE_CLI_COLOR
 FEATURE_ENABLE +=ENABLE_PPS
 FEATURE_ENABLE +=ENABLE_IOEXPANDER
 FEATURE_ENABLE +=ENABLE_COUNT
+FEATURE_ENABLE +=ENABLE_CLOCK_GEN
 #FEATURE_ENABLE +=ENABLE_BUZZER
 #FEATURE_ENABLE +=ENABLE_EEPROM
 FEATURE_ENABLE +=ENABLE_DEBUG
 FEATURE_ENABLE +=ENABLE_DEBUG_BOARD
 #FEATURE_ENABLE +=ENABLE_DEBUG_APP
-FEATURE_ENABLE +=ENABLE_VCP #ENABLE_VCP_DUAL
+FEATURE_ENABLE +=ENABLE_VCP ENABLE_VCP_DUAL
 #######################################
 # paths
 #######################################
@@ -31,7 +32,7 @@ FEATURE_ENABLE +=ENABLE_VCP #ENABLE_VCP_DUAL
 PROJECT_DIR ?=.
 TARGET_PATH :=$(CURDIR)
 BUILD_DIR   :=$(PROJECT_DIR)/build/$(TARGET)
-#APP_PATH    :=$(PROJECT_DIR)/app
+APP_PATH    ?=$(PROJECT_DIR)/app
 #LIBEMB_PATH :=$(PROJECT_DIR)/lib/libemb
 LIB_PATH        =$(LIBEMB_PATH)/lib
 DRIVER_PATH 	=$(LIBEMB_PATH)/drv
@@ -79,7 +80,6 @@ $(DRIVER_PATH)/uart/uart_at32f4xx.c \
 $(DRIVER_PATH)/gpio/gpio_at32f4xx.c \
 $(DRIVER_PATH)/wdt/wdt_at32f4xx.c \
 $(DRIVER_PATH)/dma/dma_at32f4xx.c \
-#$(DRIVER_PATH)/flash/fls_at32f4xx.c \
 
 FREERTOS = \
 $(FREERTOS_PATH)/tasks.c \
@@ -96,7 +96,6 @@ $(USBSTACK_PATH)/usb_drivers/src/usbd_int.c \
 $(USBSTACK_PATH)/usb_drivers/src/usbd_sdr.c \
 
 LIB_SOURCES = \
-$(FREERTOS) \
 
 APP_SOURCES = \
 $(APP_PATH)/app.c \
@@ -110,8 +109,8 @@ USBSTACK +=$(USBSTACK_PATH)/usbd_class/cdc/cdc_desc.c
 endif
 
 ifneq ($(filter ENABLE_VCP, $(FEATURE_ENABLE)),)
-LIB_SOURCES +=$(USBSTACK)
-DRV_SOURCES +=$(DRIVER_PATH)/usb/usb_at32f4xx.c
+USBSTACK +=$(DRIVER_PATH)/usb/usb_at32f4xx.c
+LIBS +=-lusbcdcdual
 endif
 
 ifneq ($(filter ENABLE_DEBUG, $(FEATURE_ENABLE)),)
@@ -148,8 +147,6 @@ LIB_SOURCES +=$(APP_PATH)/clock_gen.c
 DRV_SOURCES +=$(DRIVER_COMPONENT_PATH)/clock_gen/si5351/si5351.c
 endif
 
-
-
 C_SOURCES = \
 $(TARGET_SOURCES) \
 $(DRV_SOURCES) \
@@ -159,6 +156,20 @@ $(APP_SOURCES) \
 CPP_SOURCES = \
 
 LDSCRIPT :=AT32F415x8.ld
+
+#######################################
+# Objects
+#######################################
+
+OBJECTS = $(addprefix $(BUILD_DIR)/, $(notdir $(C_SOURCES:.c=.o)))
+OBJECTS += $(addprefix $(BUILD_DIR)/, $(notdir $(CPP_SOURCES:.cpp=.obj)))
+
+LIBUSB_OBJ += $(addprefix $(BUILD_DIR)/, $(notdir $(USBSTACK:.c=.o)))
+LIBFREERTOS_OBJ += $(addprefix $(BUILD_DIR)/, $(notdir $(FREERTOS:.c=.o)))
+
+vpath %.c $(sort $(dir $(USBSTACK))) %.c $(sort $(dir $(FREERTOS)))
+vpath %.c $(sort $(dir $(C_SOURCES))) %.cpp $(sort $(dir $(CPP_SOURCES)))
+
 #######################################
 # Misc
 #######################################
@@ -184,7 +195,7 @@ MCU =-mcpu=$(CORE) -mthumb
 ifdef RELEASE
 GIT_TAG :=$(shell git describe --abbrev=0 --tags 2>/dev/null || true)
 VERSION :=VERSION_STRING=\"$(GIT_TAG)\"
-OPT   =-Os
+OPT   =-Os -Wall -Wextra
 else
 OPT   =-O0 -g -gdwarf-2 -Wall -Wextra
 endif
@@ -203,27 +214,14 @@ LDFLAGS  =$(MCU) $(SPECS) -Wl,-Map=$(BUILD_DIR)/$(TARGET).map,-gc-sections,-cref
 # Libraries
 #######################################
 
-LIBDIR =
+LIBDIR =-L$(BUILD_DIR)
 ifdef SEMIHOSTING
 SPECS =--specs=rdimon.specs
 LDLIBS =-nostartfiles -lc -lrdimon
 else
 SPECS +=--specs=nano.specs
-LIBS =-lm
+LIBS +=-lfreertos -lm
 endif
-
-#######################################
-# Objects
-#######################################
-
-OBJECTS = $(addprefix $(BUILD_DIR)/, $(notdir $(C_SOURCES:.c=.o)))
-vpath %.c $(sort $(dir $(C_SOURCES)))
-
-OBJECTS += $(addprefix $(BUILD_DIR)/, $(notdir $(CPP_SOURCES:.cpp=.obj)))
-vpath %.cpp $(sort $(dir $(CPP_SOURCES)))
-
-#OBJECTS += $(addprefix $(BUILD_DIR)/,$(notdir $(ASM_SOURCES:.s=.o)))
-#vpath %.s $(sort $(dir $(ASM_SOURCES)))
 
 #######################################
 # Tool binaries
@@ -249,8 +247,13 @@ endif
 #######################################
 # Rules
 #######################################
-all: $(BUILD_DIR)/$(TARGET).elf size
-#@echo $(CMSIS_PATH)
+all: \
+$(BUILD_DIR) \
+$(BUILD_DIR)/libusbcdcdual.a \
+$(BUILD_DIR)/libfreertos.a \
+$(BUILD_DIR)/$(TARGET).elf \
+size \
+Makefile
 
 bin: $(BUILD_DIR)/$(TARGET).bin
 
@@ -265,6 +268,20 @@ $(BUILD_DIR)/$(TARGET).jlink: $(BUILD_DIR)/$(TARGET).bin
 
 program-stlink: $(BUILD_DIR)/$(TARGET).elf
 	$(VERBOSE)openocd -f interface/stlink.cfg -f target/artery/at32f4x.cfg -c "program $(BUILD_DIR)/$(TARGET).elf verify reset exit"
+
+size: $(BUILD_DIR)/$(TARGET).elf
+	@echo "--- Size ---"
+	$(VERBOSE)$(SZ) -A -x $<
+	$(VERBOSE)$(SZ) -B $<
+
+$(BUILD_DIR)/%.a: OPT=-Os
+$(BUILD_DIR)/libusbcdcdual.a: $(LIBUSB_OBJ)
+	@echo "[AR]  $@"
+	@$(AR) rcs $@ $^
+
+$(BUILD_DIR)/libfreertos.a: $(LIBFREERTOS_OBJ)
+	@echo "[AR]  $@"
+	@$(AR) rcs $@ $^
 
 test:
 #@echo $(VERSION)
@@ -301,10 +318,7 @@ $(BUILD_DIR)/%.bin: $(BUILD_DIR)/%.elf | $(BUILD_DIR)
 $(BUILD_DIR):
 	mkdir -p $@
 
-size: $(BUILD_DIR)/$(TARGET).elf
-	@echo "--- Size ---"
-	$(VERBOSE)$(SZ) -A -x $<
-	$(VERBOSE)$(SZ) -B $<
+
 
 #######################################
 # clean up

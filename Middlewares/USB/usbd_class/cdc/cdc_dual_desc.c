@@ -246,6 +246,26 @@ static const char *g_usbd_desc_strings [] = {
 static uint8_t g_usbd_desc_buffer[256];
 static usbd_desc_type g_usbd_desc;
 
+static const usbd_desc_type g_device_descriptor = {
+    (uint16_t)USB_DEVICE_DESC_LEN,
+    (uint8_t*)g_usbd_descriptor
+};
+
+static const usbd_desc_type g_device_configuration = {
+    sizeof(g_usbd_configuration),
+    (uint8_t*)g_usbd_configuration
+};
+
+static const usbd_desc_type g_device_langid = {
+    USBD_CDC_SIZ_STRING_LANGID,
+    (uint8_t*)g_string_lang_id
+};
+
+static const usbd_desc_type g_device_serial = {
+    USBD_CDC_SIZ_STRING_SERIAL,
+    g_usbd_desc_buffer
+};
+
 /**
   * @brief  standard usb unicode convert
   * @param  string: source string
@@ -298,10 +318,7 @@ static void usbd_int_to_unicode (uint32_t value , uint8_t *pbuf , uint8_t len)
   */
 static const usbd_desc_type *get_device_descriptor(void)
 {
-    return &(const usbd_desc_type){
-        (uint16_t)USB_DEVICE_DESC_LEN,
-        (uint8_t*)g_usbd_descriptor
-    };
+    return &g_device_descriptor;
 }
 
 /**
@@ -321,10 +338,7 @@ static const usbd_desc_type * get_device_qualifier(void)
   */
 static const usbd_desc_type *get_device_configuration(void)
 {
-    return &(const usbd_desc_type){
-        sizeof(g_usbd_configuration),
-        (uint8_t*)g_usbd_configuration
-    };
+    return &g_device_configuration;
 }
 
 /**
@@ -342,12 +356,9 @@ static const usbd_desc_type *get_device_other_speed(void)
   * @param  none
   * @retval usbd_desc
   */
-static const usbd_desc_type *get_device_lang_id(void)
+static const usbd_desc_type *get_device_langid(void)
 {
-    return &(const usbd_desc_type){
-        USBD_CDC_SIZ_STRING_LANGID,
-        (uint8_t*)g_string_lang_id
-    };
+    return &g_device_langid;
 }
 
 /**
@@ -406,10 +417,7 @@ static const usbd_desc_type *get_device_serial_string(void)
     g_usbd_desc_buffer[0] = USBD_CDC_SIZ_STRING_SERIAL;
     g_usbd_desc_buffer[1] = USB_DESCIPTOR_TYPE_STRING;
 
-    return &(const usbd_desc_type){
-        USBD_CDC_SIZ_STRING_SERIAL,
-        g_usbd_desc_buffer
-    };
+    return &g_device_serial;
 }
 
 /**
@@ -441,7 +449,7 @@ usbd_desc_handler_type cdc_desc_handler =
     get_device_qualifier,
     get_device_configuration,
     get_device_other_speed,
-    get_device_lang_id,
+    get_device_langid,
     get_device_manufacturer_string,
     get_device_product_string,
     get_device_serial_string,
