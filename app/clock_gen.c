@@ -4,8 +4,15 @@
 #include "clock_gen.h"
 #include "cli_simple.h"
 
-static i2cbus_t *i2c ;
+#define CLOCK_GEN_CLK   SI5351_CLK2
 
+/**
+ * @brief Convert numeric string into decimal number
+ *
+ * @param out   pointer to converted number
+ * @param str   numeric string in IIII.DD format
+ * @return
+ */
 static uint8_t parseFreq(uint64_t *out, char *str)
 {
     uint64_t freq = 0;
@@ -44,41 +51,49 @@ static uint8_t parseFreq(uint64_t *out, char *str)
     return 1;
 }
 
-clockres_t clock_gen_init(void)
+clockres_t clock_gen_set_frequency_from_string(char *str)
 {
-    i2c = board_i2c_get();
+    uint64_t freq;
 
-    if (i2c == NULL){
-        return CLOCK_FAIL;
+    if(parseFreq(&freq, str)){
+        return clock_gen_set_frequency(freq);
     }
 
-    if(Si5351_DeviceStatusGet().status.REVID == 0){
-        if(Si5351_Init(i2c, 0, 0) == 0){
-            return CLOCK_FAIL;
-        }
-    }
+    return CLOCK_FAIL;
+}
+
+/**
+ * @brief Set synthesizer frequency to be generated
+ *
+ * @param frequency Hz * 10^2
+ * @return
+ */
+clockres_t clock_gen_set_frequency(uint32_t frequency)
+{
+    enum si5351_clock clk = CLOCK_GEN_CLK;
+
+    return Si5351_FreqSet(clk, frequency) ? CLOCK_FAIL : CLOCK_OK;
+}
+
+clockres_t clock_gen_shutdown(void)
+{
+    enum si5351_clock clk = CLOCK_GEN_CLK;
+
+    Si5351_ClockPwrSet(clk, 0);
+    Si5351_OutputEnableSet(clk, 0);
 
     return CLOCK_OK;
 }
 
-clockres_t clock_gen_set_frequency(uint8_t clk, uint32_t frequency)
+clockres_t clock_gen_powerup(void)
 {
-    if(Si5351_FreqSet((enum si5351_clock)clk, frequency)){
-        return CLOCK_FAIL;
-    }
+    enum si5351_clock clk = CLOCK_GEN_CLK;
 
     if(Si5351_DeviceStatusGet().status.LOL_A == 1){
-        Si5351_ClockPwrSet((enum si5351_clock)clk, 1);
-        Si5351_OutputEnableSet((enum si5351_clock)clk, 1);
+        Si5351_ClockPwrSet(clk, 1);
+        Si5351_OutputEnableSet(clk, 1);
+        return CLOCK_OK;
     }
 
-    return CLOCK_OK;
-}
-
-clockres_t clock_gen_shutdown(uint8_t clk)
-{
-    Si5351_ClockPwrSet((enum si5351_clock)clk, 0);
-    Si5351_OutputEnableSet((enum si5351_clock)clk, 0);
-
-    return CLOCK_OK;
+    return CLOCK_FAIL;
 }

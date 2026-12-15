@@ -395,29 +395,36 @@ static int clearCmd(int argc, char **argv)
 
 static int clockCmd(int argc, char **argv)
 {
-    int32_t value;
-
     if(CLI_IS_PARM_1("help") || argc == 1){
-        APP_PRINT("Usage: clk <0|1>\n");
-        APP_PRINT("  Select OCXO/LO\n");
+        APP_PRINT("Usage: clk <src|lo>\n");
+        APP_PRINT("  src <ocxo|synth>, Select OCXO or synth\n");
+        APP_PRINT("  synth <on|off|freq>, Config synth\n");
         return CLI_OK;
     }
 
-    if(CLI_Ia2i(argv[1], &value)){
-        clockSelect((enum clk_sel)(value &1));
+    if(CLI_IS_PARM_1("src")){
+        enum clk_sel src = CLI_IS_PARM_2("ocxo") ?
+                CLK_SEL_SOC : CLK_SEL_LO;
+        clockSelect(src);
         return CLI_OK;
     }
-
+#if ENABLE_CLOCK_GEN
+    if(CLI_IS_PARM_1("synth")){
+        if(CLI_IS_PARM_2("freq")){
+            if(clock_gen_set_frequency_from_string(argv[3]) == CLOCK_OK){
+                return CLI_OK;
+            }
+        }
+        return CLI_OK;
+    }
+#endif
     return CLI_BAD_PARAM;
 }
 
 #if ENABLE_CLOCK_GEN
 static int clockGenCmd(int argc, char **argv)
 {
-    uint64_t freq;
-    int32_t value;
-    i2cbus_t *i2c = board_i2c_get();
-
+#if 0
     if(CLI_IS_PARM(1, "init")){
         if(clock_gen_init() != CLOCK_OK){
             APP_PRINT("Failed to initialize Si5351\n");
@@ -515,6 +522,7 @@ static int clockGenCmd(int argc, char **argv)
         }
     }
 */
+#endif
     return CLI_OK;
 }
 #endif
@@ -703,6 +711,10 @@ static int ppsCmd(int argc, char **argv)
         return CLI_OK;
     }
 
+    if(CLI_IS_PARM_1("test")){
+        ppsTest((argv[2][0] == '0') ? PPS_TEST_OFF : PPS_TEST_ON);
+    }
+
     return CLI_BAD_PARAM;
 }
 #endif
@@ -738,15 +750,17 @@ static int sysCmd(int argc, char **argv)
     }
 
     if(CLI_IS_PARM_1("status")){
+    #ifdef ENABLE_ADC
         float temp = tempRead();
         APP_PRINT(" OCXO Temp  : %d.%d\xf8\x43\n", (int)temp, (int)(temp*10)%10);
         //APP_PRINT(" VOXCO      : %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC) * 2);
         //APP_PRINT(" VDAC OUT   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
         //APP_PRINT(" ADC VREF   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
         //APP_PRINT(" VDD        : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV)); // Assemble voltage divider
+    #endif
     #ifdef ENABLE_COUNT
         APP_PRINT(" Count mode : %s\n", countModeGet() == COUNT_CFG_DIRECT ? "direct" : "reciprocal");
-        APP_PRINT(" Last count : %lu\n", sapp.count);
+        APP_PRINT(" Last count : %lu\n", sapp.count_mode ? sapp.count.integer : (uint32_t)sapp.count.fp);
     #endif
     #ifdef ENABLE_PPS
         APP_PRINT(" PPS Out    : %s\n", ppsSelectGet() == PPS_SEL_GPS ? "GPS" : "SOC");
@@ -793,9 +807,7 @@ static int testCmd(int argc, char **argv)
         return CLI_OK;
     }
 
-    if(CLI_IS_PARM_1("pps")){
-        ppsTest((argv[2][0] == '0') ? PPS_TEST_OFF : PPS_TEST_ON);
-    }
+
 
     // ADC
     // DAC
@@ -810,6 +822,7 @@ static int helpCmd(int argc, char **argv)
     APP_PRINT("  clear   clear window\n");
     APP_PRINT("  sys     system control\n");
     APP_PRINT("  test    system blocks\n");
+    APP_PRINT("  clk     Clock output control\n");
 
     APP_PRINT("\nFeature commands:\n");
 #ifdef ENABLE_I2C
@@ -861,9 +874,6 @@ cli_command_t cli_cmds [] = {
 #ifdef ENABLE_ADC
     {"adc", adcCmd},
 #endif
-#if ENABLE_CLOCK_GEN
-    {"pll", pllCmd},
-#endif
 #ifdef ENABLE_COUNT
     {"count", countCmd},
 #endif
@@ -896,15 +906,16 @@ static void sysTask(void *arg)
 {
     (void)arg;
     enum sys_evt evt;
-    TimerHandle_t ppsTimer;
 
-    ppsTimer = xTimerCreate(
+    #ifdef ENABLE_PPS
+    TimerHandle_t ppsTimer = xTimerCreate(
         "pps off timer",
         pdMS_TO_TICKS(100),
         pdFALSE,
         NULL,
         ppsxTimer
     );
+    #endif
 
     sapp.event = xQueueCreate(4, 1);
     sapp.sys_ready = TRUE;
@@ -917,7 +928,7 @@ static void sysTask(void *arg)
 
         switch(evt){
             case SYS_EVT_PPS_ON:
-            #ifdef ENABLE_I2C
+            #ifdef ENABLE_PPS
                 uint8_t pps_led_color = sapp.count_mode ? 0b110 : 0b011;
                 //pps_led_color = (pps_led_color < 6) ? pps_led_color + 1 : 1;
                 ledSet(LED_PPS_RGB, pps_led_color);
@@ -1040,13 +1051,20 @@ void app(void *arg)
 
     WDT_Init(WDT_TIMEOUT);
 
+    #ifdef ENABLE_COUNT
     clockFrequencySet(OCXO_FREQUENCY);
-    clockSelect(CLK_SEL_SOC);
+    clockSelect(CLK_SEL_LO);
     countGateSelect(GATE_SEL_CLKO);
+    #endif
 
-#ifdef ENABLE_PPS
+    #ifdef ENABLE_PPS
     ppsSelect(PPS_SEL_SOC);
-#endif
+    #endif
+
+    #if ENABLE_CLOCK_GEN
+    clock_gen_set_frequency(8000 * 100);
+    clock_gen_powerup();
+    #endif
 
     const app_tsk_t app_tasks [] = {
         {sysTask, "sys", configMINIMAL_STACK_SIZE, NULL, 1},
