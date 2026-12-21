@@ -942,6 +942,8 @@ void app(void *arg)
 {
     (void)arg;
 
+    WDT_Init(WDT_TIMEOUT);
+
     #ifdef ENABLE_APP_PRINT
     sysclock_t clocks;
     CLOCK_GetAll(&clocks);
@@ -978,8 +980,6 @@ void app(void *arg)
     #ifdef ENABLE_PPS
     ppsInt(ppsHandler);
     #endif
-
-    WDT_Init(WDT_TIMEOUT);
 
     #ifdef ENABLE_COUNT
     clockFrequencySet(OCXO_FREQUENCY);
