@@ -138,7 +138,7 @@ enum pps_sel {
 
 enum clk_sel {
     CLK_SEL_SOC = 0,
-    CLK_SEL_LO
+    CLK_SEL_SYNTH
 };
 
 enum gate_sel {

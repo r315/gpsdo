@@ -404,7 +404,7 @@ static int clockCmd(int argc, char **argv)
 
     if(CLI_IS_PARM_1("src")){
         enum clk_sel src = CLI_IS_PARM_2("ocxo") ?
-                CLK_SEL_SOC : CLK_SEL_LO;
+                CLK_SEL_SOC : CLK_SEL_SYNTH;
         clockSelect(src);
         return CLI_OK;
     }
@@ -663,7 +663,7 @@ static int sysCmd(int argc, char **argv)
 {
     if(CLI_IS_PARM_1("help") || argc == 1){
         APP_PRINT("Usage: sys [args]\n");
-        APP_PRINT("  mco <src> <div>              Main clock output 0-15 0-15\n");
+        APP_PRINT("  mco <src> <div> Main clock output 0-15 0-15\n");
         APP_PRINT("  status\n");
         return CLI_OK;
     }
@@ -698,7 +698,7 @@ static int sysCmd(int argc, char **argv)
     #ifdef ENABLE_PPS
         APP_PRINT(" PPS Out    : %s\n", ppsSelectGet() == PPS_SEL_GPS ? "GPS" : "SOC");
     #endif
-        APP_PRINT(" CLK Out    : %s\n", clockSelectGet() == CLK_SEL_SOC ? "SOC" : "LO");
+        APP_PRINT(" CLK Out    : %s\n", clockSelectGet() == CLK_SEL_SOC ? "SOC" : "SYNTH");
     #ifdef ENABLE_GPS
         APP_PRINT(" GPS -> EXT : %d\n", ppsGpsOutEnGet());
     #endif
@@ -983,7 +983,7 @@ void app(void *arg)
 
     #ifdef ENABLE_COUNT
     clockFrequencySet(OCXO_FREQUENCY);
-    clockSelect(CLK_SEL_LO);
+    clockSelect(CLK_SEL_SYNTH);
     countGateSelect(GATE_SEL_CLKO);
     #endif
 
