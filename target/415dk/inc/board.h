@@ -34,6 +34,7 @@ extern "C" {
 #define ON                      TRUE
 
 #define OCXO_FREQUENCY          10000000UL
+#define CPU_FREQUENCY           150000000UL
 
 /* IO Expander */
 #define LED_PPS_B_Pos           2

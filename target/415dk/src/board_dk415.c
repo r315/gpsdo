@@ -467,8 +467,14 @@ uint32_t countConfig(enum count_cfg cfg)
          *   EXT input. Each rising edge increments counter and
          *   a stable external 1Hz triggers capture of the counter.
          *
-         *   Each capture triggers an interrupt that reads captured value
-         *   and pass the difference between captured values to a callback
+         *   There is no "gate" on this implementation, each rising
+         *   edge captures current counter value and triggers an interrupt.
+         *   The interrupt then reads the captured value and sends
+         *   the difference from last captured value to a callback.
+         *
+         *   Frequency is determined by the number of clocks between each capture,
+         *   for this system captures can be triggered by gps module and then should
+         *   match the frequency feeded to counter timer (EXT 10MHz/INT 150MHz)
          *
          * */
 
@@ -479,10 +485,16 @@ uint32_t countConfig(enum count_cfg cfg)
         COUNTER_A->CTRL1 = TMR_CTRL1_PMEN;
         // Count 32bit
         COUNTER_A->AR = 0xFFFFFFFF;
+        COUNTER_A->DIV = 0;
+        #if COUNT_DIRECT_EXT
         // Slave mode, external clock mode B
         COUNTER_A->SMC = TMR_SMC_ECLKEN |
-                    TMR_SMC_SMSEL_EXT |
-                    TMR_SMC_TRGSEL_EXT;
+                         TMR_SMC_SMSEL_EXT |
+                         TMR_SMC_TRGSEL_EXT;
+        #else
+        // No slave, count internal clock
+        COUNTER_A->SMC = 0;
+        #endif
         // Start counting
         COUNTER_A->CTRL1 |= TMR_CTRL1_CNTEN;
 
@@ -518,16 +530,23 @@ uint32_t countConfig(enum count_cfg cfg)
          *   and forwared to application.
          * */
         /**
-         * Reference counter
-         * 32bit external clock counter.
-         * Slave mode: External clock mode B
+         * Reference/Standard counter A:
+         *      32bit external clock counter.
+         *      Slave mode: External clock mode B
          * */
         // Enable 32bit with plus mode
         COUNTER_A->CTRL1 = TMR_CTRL1_PMEN;
         // Count 32bit
         COUNTER_A->AR = 0xFFFFFFFF;
+        COUNTER_A->DIV = 0;
+        #if COUNT_RECIPROCAL_EXT
         // Slave mode: External clock mode B
         COUNTER_A->SMC = TMR_SMC_ECLKEN;
+        #else
+        // Slave, count internal clock
+        COUNTER_A->SMC = TMR_SMC_SMSEL_SUS |
+                         TMR_SMC_TRGSEL_EXT;
+        #endif
         // Disable any interrupt
         COUNTER_A->DIE = 0;
 
@@ -1182,7 +1201,7 @@ int main(void)
     SystemConfigClockSrc(RCC_CFG_SYSCLKSEL_HSI);
     // Bypass oscillator
     RCC->CTRL |= RCC_CTRL_HSEBYPS;
-    int32_t sclk = SystemConfigPll(RCC_CFG_PLLRC_HSE, HSE_VALUE, 150000000);
+    int32_t sclk = SystemConfigPll(RCC_CFG_PLLRC_HSE, HSE_VALUE, CPU_FREQUENCY);
 
     if (sclk > 0) {
         SystemConfigClockSrc(RCC_CFG_SYSCLKSEL_PLL);
@@ -1430,10 +1449,11 @@ void TMR2_GLOBAL_IRQHandler(void)
 // Reciprocal count
 void TMR1_OV_TMR10_IRQHandler(void)
 {
-    countres_t Ns, Nx, count;
+    countres_t Ns, count;
+    uint64_t Nx;
 
-    Ns.fp = COUNTER_A->CNT;
-    Nx.fp = (COUNTER_B_MSB->CNT << 16) | COUNTER_B_LSB->CNT;
+    Ns.fp = COUNTER_A->CNT - 1;
+    Nx = ((COUNTER_B_MSB->CNT << 16) | COUNTER_B_LSB->CNT) - 1;
 
     /**
      * fx = Nx/Ns * Fs
@@ -1442,7 +1462,9 @@ void TMR1_OV_TMR10_IRQHandler(void)
      *
      */
 
-    count.fp = Nx.fp/Ns.fp * OCXO_FREQUENCY;
+    Nx *= CPU_FREQUENCY;
+
+    count.fp = Nx / Ns.fp;
 
     // Reset timers
     COUNTER_A->EVEG = TMR_EVEG_UEVG;
