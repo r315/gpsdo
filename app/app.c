@@ -58,11 +58,11 @@ typedef struct app_tsk {
 }app_tsk_t;
 
 typedef struct app_state {
-    uint8_t sys_ready   : 1;
     uint8_t count_mode  : 1;
     uint8_t gps_fix     : 1;
     uint8_t gps_tunnel  : 1;
-    uint8_t sys_unused  : 4;
+    uint8_t count_ready : 1;
+    uint8_t sys_unused  : 5;
 
     union {
         uint8_t log_flags;
@@ -90,20 +90,17 @@ static app_t sapp;
 static void countHandler(countres_t cnt)
 {
     sapp.count = cnt;
-    if(sapp.sys_ready){
-        enum sys_evt evt = SYS_EVT_COUNT;
-        xQueueSendFromISR(sapp.event, &evt, 0);
-    }
+    enum sys_evt evt = SYS_EVT_COUNT;
+    xQueueSendFromISR(sapp.event, &evt, 0);
 }
 #endif
 
 #ifdef ENABLE_PPS
 static void ppsHandler(void)
 {
-    if(sapp.sys_ready){
-        enum sys_evt evt = SYS_EVT_PPS_ON;
-        xQueueSendFromISR(sapp.event, &evt, 0);
-    }
+    enum sys_evt evt = SYS_EVT_PPS_ON;
+    xQueueSendFromISR(sapp.event, &evt, 0);
+
 }
 
 static void ppsxTimer(TimerHandle_t xTimer)
@@ -848,7 +845,10 @@ static void sysTask(void *arg)
     #endif
 
     sapp.event = xQueueCreate(4, 1);
-    sapp.sys_ready = TRUE;
+
+    #ifdef ENABLE_PPS
+    ppsInt(ppsHandler);
+    #endif
 
     for( ;; ){
         TickType_t start_ticks = xTaskGetTickCount();
@@ -877,6 +877,7 @@ static void sysTask(void *arg)
                 //APP_PRINT("\r%u", sapp.count.integer);
             //}
             countStart();
+            sapp.count_ready = 1;
             break;
 
             case SYS_EVT_GPS:
@@ -925,7 +926,8 @@ static void logTask(void *arg)
                 ADC_CHANNEL_OXCO_VCC,
                 ADC_CHANNEL_DAC_FB
             }, 4);
-        }else if(sapp.log.count){
+        }else if(sapp.log.count && sapp.count_ready){
+            sapp.count_ready = 0;
             logCount(sapp.count, sapp.count_mode);
         }
 #endif
@@ -977,10 +979,6 @@ void app(void *arg)
     gpsInit(&serial2);
     #endif
 
-    #ifdef ENABLE_PPS
-    ppsInt(ppsHandler);
-    #endif
-
     #ifdef ENABLE_COUNT
     clockFrequencySet(OCXO_FREQUENCY);
     clockSelect(CLK_SEL_SYNTH);
@@ -995,6 +993,8 @@ void app(void *arg)
     clock_gen_set_frequency(8000 * 100);
     clock_gen_powerup();
     #endif
+
+    ledSet(LED_ALM, ON);
 
     const app_tsk_t app_tasks [] = {
         {sysTask, "sys", configMINIMAL_STACK_SIZE, NULL, 1},
