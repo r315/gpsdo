@@ -897,7 +897,7 @@ static void dacInit(void)
     CLOCK_Enable(TIMER_DAC, ENABLE);
 
     TIMER_DAC->CTRL1 = 0;
-    TIMER_DAC->DIV = (CLOCK_Get(CLOCK_CLK4) / 1000000) - 1;   // 1MHz clock, counts units of 1us
+    TIMER_DAC->DIV = 0;     // Full timer clock, ~2.3kHz PWM at 16bit
     TIMER_DAC->AR = DAC_MAX_VAL;
 
     TIMER_DAC->CCM1 = (6 << 4);
@@ -911,12 +911,7 @@ static void dacInit(void)
 
 void dacEnable(uint8_t en)
 {
-    /** PA7 on rev B does not work */
-    if(revisionGet() == 'B'){
-        GPIO_Config(PB_9, en ?  GPO_MS_AF : GPI_FLOAT);
-    }else{
-        GPIO_Config(PA_7, en ? (GPIO_REMAP_PA7_TMR11_CH1 | GPO_HS_AF) : GPI_FLOAT);
-    }
+    GPIO_Config(DAC_PWM_PIN, en ? GPO_MS_AF : GPI_FLOAT);
 }
 
 uint16_t dacValueGet()
@@ -926,10 +921,6 @@ uint16_t dacValueGet()
 
 void dacValueSet(uint16_t val)
 {
-    if(val > DAC_MAX_VAL){
-        return;
-    }
-
     TIMER_DAC->CC1 = val;
 }
 #endif
@@ -1171,18 +1162,6 @@ int32_t adcVoltageGet(uint8_t ch)
 }
 #endif
 
-#ifdef ENABLE_GPS
-/**
- * @brief
- * @param en
- */
-void gpsEnableSet(uint8_t en)
-{
-    if(revisionGet() != 'B')
-        GPIO_Write(GPS_EN_PIN, en);
-}
-#endif
-
 char revisionGet(void)
 {
     uint8_t rev = (DCI->UID[2] >> 12);
@@ -1339,8 +1318,6 @@ int main(void)
     uart2.cfg_gpio = 1;
 
     UART_Init(&uart2);
-    GPIO_Config(GPS_EN_PIN, GPO_LS);
-    GPIO_Write(GPS_EN_PIN, GPIO_PIN_LOW);
 #endif
 
 #ifdef ENABLE_IOEXPANDER

@@ -505,7 +505,7 @@ static int dacCmd(int argc, char **argv)
     if(!strcmp("help", argv[1]) || argc == 1){
         APP_PRINT("Usage: dac [args]\n");
         APP_PRINT("\tNo args for current duty value\n");
-        APP_PRINT("\tset <val>,\tset duty cycle 0-4095\n");
+        APP_PRINT("\tset <val>,\tset duty cycle 0-65535\n");
         APP_PRINT("\ttrim <+|-|r|q>, Enter trim mode\n\n");
 
         APP_PRINT("Val: %d\n", dacValueGet());
@@ -513,7 +513,7 @@ static int dacCmd(int argc, char **argv)
     }
 
     if(!strcmp("set", argv[1])){
-        if(CLI_Ia2i(argv[2], &val)){
+        if(argc > 2 && CLI_Ia2i(argv[2], &val) && val >= 0 && val <= DAC_MAX_VAL){
             dacValueSet(val);
             return CLI_OK;
         }
@@ -546,13 +546,7 @@ static int gpsCmd(int argc, char **argv)
 {
     if(CLI_IS_PARM_1("help") || argc == 1){
         APP_PRINT("Usage: gps [args]\n");
-        APP_PRINT("  en <0|1>      Enable gps module\n");
         APP_PRINT("  tunnel <0|1>  Print NMEA sentences\n");
-        return CLI_OK;
-    }
-
-    if(CLI_IS_PARM_1("en")){
-        gpsEnableSet(argv[2][0] == '1');
         return CLI_OK;
     }
 
@@ -971,7 +965,7 @@ void app(void *arg)
     #endif
 
     #ifdef ENABLE_DAC
-    dacValueSet(2603); //sapp.eep.ocxo_dac_cal);
+    dacValueSet(41648); //sapp.eep.ocxo_dac_cal);
     dacEnable(1);
     #endif
 

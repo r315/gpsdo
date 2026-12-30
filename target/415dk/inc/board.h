@@ -55,7 +55,7 @@ extern "C" {
 
 #define board_reset             NVIC_SystemReset
 
-#define DAC_MAX_VAL             0x0FFF      // 12bit DAC
+#define DAC_MAX_VAL             0xFFFF      // 16bit DAC
 
 #define ADC_CHANNEL_4           4
 #define ADC_CHANNEL_5           5
@@ -85,7 +85,7 @@ extern "C" {
 #define PPS_OUT_PIN             PA_3    // PPS out pin
 #define PPS_IN_PIN              PB_3    // Ref input for direct mode
 #define PPS_SYNC_PIN            PA_2    // Timer9 input capture
-#define GPS_EN_PIN              PB_9    // Enable GPS module
+#define DAC_PWM_PIN             PB_9    // TMR11 CH1, OCXO control voltage
 #define GPS_OUT_EN_PIN          PC_13   // Enable GPS PPS output to Ext clock input
 #define GATE_EN_PIN             PB_8    // Gate enable pin
 #define CLK_FS_PIN              PA_15   // Timer2 clock input
@@ -223,10 +223,6 @@ void ppsInt(void (*cb)(void));
 enum pps_sel ppsSelectGet(void);
 uint8_t ppsGpsOutEnGet(void);
 void ppsTest(enum pps_test en);
-#endif
-
-#ifdef ENABLE_GPS
-void gpsEnableSet(uint8_t en);
 #endif
 
 void clockSelect(enum clk_sel sel);
