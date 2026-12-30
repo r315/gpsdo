@@ -23,6 +23,10 @@
 #define WDT_TIMEOUT           3000  /* ms */
 #define ENABLE_APP_PRINT
 
+/* FreeRTOS stuff */
+#define SERIAL1_QUEUE_SIZE      32
+#define SERIAL3_QUEUE_SIZE      32
+
 #if defined(ENABLE_APP_PRINT)
 
 #if defined(ENABLE_DEBUG)
@@ -233,6 +237,32 @@ static float tempRead(void)
 #endif
 
 #ifdef ENABLE_CLI
+static QueueHandle_t cli_rx_queue;
+
+/**
+ * @brief Handler for cli received data
+ * @param c
+ */
+static void cliRxHandler(uint8_t c)
+{
+    xQueueSendFromISR(cli_rx_queue, &c, 0);
+}
+
+/**
+ * @brief Blocking character read from serial port
+ * @param
+ * @return
+ */
+char cliReadChar(void)
+{
+    char c;
+    while(xQueueReceive(cli_rx_queue, &c, portMAX_DELAY) != pdPASS){
+        ;
+    }
+    return c;
+}
+
+
 #ifdef ENABLE_ADC
 
 static int adcCmd(int argc, char **argv)
@@ -524,7 +554,7 @@ static int dacCmd(int argc, char **argv)
         char c;
         do{
             APP_PRINT("%lu    \r", val);
-            c = readChar();
+            c = cliReadChar();
             switch(c){
                 case '+': if(val < DAC_MAX_VAL) val++; break;
                 case '-': if(val > 0) val--; break;
@@ -810,18 +840,27 @@ static void cliTask(void *arg)
 {
     (void)arg;
 
+    cli_rx_queue = xQueueCreate(SERIAL1_QUEUE_SIZE, 1);
+
     CLI_Init("gpsdo >", &serial1);
     CLI_RegisterCommand(cli_cmds, sizeof(cli_cmds) / sizeof(cli_command_t));
 
     CLI_LineProcess();
 
+    serial1RxHandlerSet(cliRxHandler);
+
     for(;;){
-        if(CLI_LinePushChar(readChar()) == CLI_LINE_READ){
+        if(CLI_LinePushChar(cliReadChar()) == CLI_LINE_READ){
             CLI_LineProcess();
         }
     }
 }
 #endif /* ENABLE_CLI */
+
+#ifdef ENABLE_GPS
+static QueueHandle_t gps_rx_queue;
+#endif
+
 
 static void sysTask(void *arg)
 {
@@ -842,6 +881,10 @@ static void sysTask(void *arg)
 
     #ifdef ENABLE_PPS
     ppsInt(ppsHandler);
+    #endif
+
+    #ifdef ENABLE_GPS
+    gps_rx_queue = xQueueCreate(SERIAL3_QUEUE_SIZE, 1);
     #endif
 
     for( ;; ){

@@ -13,7 +13,6 @@
 #include "io_expander/pca9538.h"
 #include "FreeRTOS.h"
 #include "task.h"
-#include "queue.h"
 #include "usb_core.h"
 #include "usbd_int.h"
 #include "cdc_class.h"
@@ -136,27 +135,32 @@ static nvdata_t fls_eep = {
     .nvb = {.size = 0, .next = NULL, .data = NULL}};
 #endif
 
-static QueueHandle_t serial1_queue;
+extern void UART_SetRxCb(serialbus_t *serialbus, void (*cb)(uint8_t));
 
 /**
  * Serial1 can be uart1 or vcp
  */
 #ifndef ENABLE_VCP
 static serialbus_t uart1;
-extern void UART_SetRxCb(serialbus_t *serialbus, void (*cb)(uint8_t));
 int uart1_available(void) { return UART_Available(&uart1); }
 int uart1_read(char *buf, int len) { return UART_Read(&uart1, (uint8_t *)buf, len); }
 int uart1_write(const char *buf, int len) { return UART_Write(&uart1, (const uint8_t *)buf, len); }
-static void serial1RxHandler(uint8_t c){ xQueueSendFromISR(serial1_queue, &c, 0); }
+
+void serial1RxHandlerSet(void (*cb)(uint8_t))
+{
+    UART_SetRxCb(&uart1, cb);
+}
 
 stdinout_t serial1 = {
     .available = uart1_available,
     .read = uart1_read,
-    .write = uart1_write};
+    .write = uart1_write
+};
 
-#else
+#else /* ENABLE_VCP */
 #define ENABLE_USBD
 static otg_core_type otg_core;
+static void (*vcp1RxHandlerCb)(uint8_t);
 
 int vcp_available(void) { return usb_vcp_available(&otg_core.dev); }
 int vcp_read(uint8_t *buf) { return usb_vcp_read(&otg_core.dev, buf);}
@@ -166,23 +170,53 @@ int vcp_write(const char *buf, int len)
         return 0;
 
     while(usb_vcp_write(&otg_core.dev, (const uint8_t *)buf, len) == 0){
-        //taskYIELD();
     }
 
     return len;
 }
 
+/**
+ * @brief Handler for vcp1 received data.
+ *        This handler serves to send single byte to app
+ *
+ * @param data
+ * @param len
+ */
 static void vcp1RxHandler(uint8_t *data, uint16_t len)
 {
-    for (uint16_t i = 0; i < len; i++){
-        xQueueSendFromISR(serial1_queue, &data[i], 0);
+    if(!vcp1RxHandlerCb){
+        return;
     }
+    for (uint16_t i = 0; i < len; i++){
+        vcp1RxHandlerCb(data[i]);
+    }
+}
+
+/**
+ * @brief Set receive handler from app
+ * @param cb
+ */
+void serial1RxHandlerSet(void (*cb)(uint8_t))
+{
+    vcp1RxHandlerCb = cb;
 }
 
 #if ENABLE_VCP_DUAL
 int vcp1_available(void) { usb_vcp_select(0); return vcp_available(); }
 int vcp1_read(char *buf, int len) { (void)len; usb_vcp_select(0); return vcp_read((uint8_t *)buf);}
 int vcp1_write(const char *buf, int len){usb_vcp_select(0); return vcp_write(buf, len);}
+/**
+ * Serial3 is only available through vcp2
+ */
+int vcp2_available(void) { usb_vcp_select(1); return vcp_available(); }
+int vcp2_read(char *buf, int len) { (void)len; usb_vcp_select(1); return vcp_read((uint8_t *)buf); }
+int vcp2_write(const char *buf, int len){ usb_vcp_select(1); return vcp_write(buf, len); }
+
+stdinout_t serial3 = {
+    .available = vcp2_available,
+    .read = vcp2_read,
+    .write = vcp2_write
+};
 #else
 int vcp1_available(void) { return vcp_available(); }
 int vcp1_read(char *buf, int len) { (void)len; return vcp_read((uint8_t *)buf); }
@@ -196,29 +230,12 @@ stdinout_t serial1 = {
 };
 
 /**
- * Serial3 is only available with dual vcp
+ * @brief Task for handling usb plug / unplug events
+ *
+ * TODO: Fix hacked vcp selection
+ *
+ * @param ptr
  */
-#ifdef ENABLE_VCP_DUAL
-static QueueHandle_t serial3_queue;
-
-int vcp2_available(void) { usb_vcp_select(1); return vcp_available(); }
-int vcp2_read(char *buf, int len) { (void)len; usb_vcp_select(1); return vcp_read((uint8_t *)buf); }
-int vcp2_write(const char *buf, int len){ usb_vcp_select(1); return vcp_write(buf, len); }
-
-static void vcp2RxHandler(uint8_t *data, uint16_t len)
-{
-    for (uint16_t i = 0; i < len; i++){
-        xQueueSendFromISR(serial3_queue, &data[i], 0);
-    }
-}
-
-stdinout_t serial3 = {
-    .available = vcp2_available,
-    .read = vcp2_read,
-    .write = vcp2_write
-};
-#endif
-
 static void vcpConnectTask(void *ptr)
 {
     (void)ptr;
@@ -233,8 +250,8 @@ static void vcpConnectTask(void *ptr)
                 #ifdef ENABLE_VCP_DUAL
                 usb_vcp_select(0);
                 usb_vcp_rx_callback_set(&otg_core.dev, vcp1RxHandler);
-                usb_vcp_select(1);
-                usb_vcp_rx_callback_set(&otg_core.dev, vcp2RxHandler);
+                //usb_vcp_select(1);
+                //usb_vcp_rx_callback_set(&otg_core.dev, vcp2RxHandler);
                 #else
                 usb_vcp_rx_callback_set(&otg_core.dev, vcp1RxHandler);
                 #endif
@@ -244,7 +261,7 @@ static void vcpConnectTask(void *ptr)
     }
 }
 
-#endif
+#endif /* ENABLE_VCP */
 
 /**
  * Serial2 is fixed to uart2
@@ -256,10 +273,16 @@ int uart2_available(void) { return UART_Available(&uart2); }
 int uart2_read(char *buf, int len) { return UART_Read(&uart2, (uint8_t *)buf, len); }
 int uart2_write(const char *buf, int len) { return UART_Write(&uart2, (const uint8_t *)buf, len); }
 
+void serial2RxHandlerSet(void (*cb)(uint8_t))
+{
+    UART_SetRxCb(&uart2, cb);
+}
+
 stdinout_t serial2 = {
     .available = uart2_available,
     .read = uart2_read,
-    .write = uart2_write};
+    .write = uart2_write
+};
 #endif
 
 #ifdef ENABLE_SPI
@@ -285,20 +308,6 @@ static ioexp_t *ioexp = &pca9538_ioexp;
 #ifdef ENABLE_PPS
 static void (*ppsHandler)(void);
 #endif
-
-/**
- * @brief Blocking character read from serial port
- * @param
- * @return
- */
-char readChar(void)
-{
-    char c;
-    while(xQueueReceive(serial1_queue, &c, portMAX_DELAY) != pdPASS){
-        ;
-    }
-    return c;
-}
 
 void mco(enum mco_src src, enum mco_div div)
 {
@@ -1197,20 +1206,6 @@ int main(void)
 
     UART_Init(&uart1);
     uart1_write("\e[2J\r", 5);
-
-    UART_SetRxCb(&uart1, serial1RxHandler);
-#endif
-
-    serial1_queue = xQueueCreate(SERIAL1_QUEUE_SIZE, 1);
-    if(!serial1_queue){
-        DBG_BOARD_ERR("Serial1 Queue create");
-    }
-
-#ifdef ENABLE_VCP_DUAL
-    serial3_queue = xQueueCreate(SERIAL3_QUEUE_SIZE, 1);
-    if(!serial3_queue){
-        DBG_BOARD_ERR("Serial3 Queue create");
-    }
 #endif
 
 #if defined(ENABLE_DEBUG)
@@ -1314,7 +1309,7 @@ int main(void)
 
 #ifdef ENABLE_SERIAL2
     uart2.bus = UART_BUS2;
-    uart2.speed = 115200;
+    uart2.speed = 9600;
     uart2.cfg_gpio = 1;
 
     UART_Init(&uart2);
@@ -1380,6 +1375,7 @@ int main(void)
 
     NVIC_SetPriorityGrouping(0);
     NVIC_SetPriority(USART1_IRQn, 15);
+    NVIC_SetPriority(USART3_IRQn, 15);
     NVIC_SetPriority(TMR2_GLOBAL_IRQn, 15);
     NVIC_SetPriority(TMR1_BRK_TMR9_IRQn, 15);
     NVIC_SetPriority(TMR1_OV_TMR10_IRQn, 15);

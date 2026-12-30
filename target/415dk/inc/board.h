@@ -92,10 +92,6 @@ extern "C" {
 #define CLK_FX_PIN              PA_0    // Timer1 clock input
 #define MCO_PIN                 PA_8    // Main clock output
 
-/* FreeRTOS stuff */
-#define SERIAL1_QUEUE_SIZE      32
-#define SERIAL3_QUEUE_SIZE      32
-
 enum led_tag{
     LED_LOCK = 0,
     LED_ALM,
@@ -227,6 +223,9 @@ void ppsTest(enum pps_test en);
 
 void clockSelect(enum clk_sel sel);
 void clockFrequencySet(uint32_t freq);
+
+void serial1RxHandlerSet(void (*cb)(uint8_t));
+void serial2RxHandlerSet(void (*cb)(uint8_t));
 
 #ifdef ENABLE_TERMISTOR
 #endif
