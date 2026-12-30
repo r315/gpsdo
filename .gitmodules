@@ -2,3 +2,7 @@
 	path = Middlewares/cli-simple
 	url = https://github.com/r315/cli-simple.git
 	branch = main
+[submodule "Middlewares/libemb"]
+	path = Middlewares/libemb
+	url = https://github.com/r315/libemb.git
+	branch = master

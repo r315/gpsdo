@@ -29,19 +29,17 @@ FEATURE_ENABLE +=ENABLE_VCP ENABLE_VCP_DUAL
 # paths
 #######################################
 
-PROJECT_DIR ?=.
-TARGET_PATH :=$(CURDIR)
-BUILD_DIR   :=$(PROJECT_DIR)/build/$(TARGET)
-APP_PATH    ?=$(PROJECT_DIR)/app
-#LIBEMB_PATH :=$(PROJECT_DIR)/lib/libemb
-LIB_PATH        =$(LIBEMB_PATH)/lib
+PROJECT_DIR 	?=.
+TARGET_DIR 		:=$(CURDIR)
+BUILD_DIR   	:=$(PROJECT_DIR)/build/dk415
+APP_PATH    	?=$(PROJECT_DIR)/app
+MIDDLEWARE_PATH =$(PROJECT_DIR)/Middlewares
+LIBEMB_PATH 	=$(MIDDLEWARE_PATH)/libemb
 DRIVER_PATH 	=$(LIBEMB_PATH)/drv
 DRIVER_COMPONENT_PATH =$(LIBEMB_PATH)/component
 CMSIS_PATH 		=$(LIBEMB_PATH)/CMSIS
-
-MIDDLEWARE_PATH =../../Middlewares
-FREERTOS_PATH =$(MIDDLEWARE_PATH)/FreeRTOS
-USBSTACK_PATH =$(MIDDLEWARE_PATH)/USB
+FREERTOS_PATH 	=$(MIDDLEWARE_PATH)/FreeRTOS
+USBSTACK_PATH 	=$(MIDDLEWARE_PATH)/USB
 
 #######################################
 # Includes
@@ -52,7 +50,7 @@ $(LIBEMB_PATH)/drv/inc \
 $(LIBEMB_PATH)/CMSIS/Core/Include \
 $(LIBEMB_PATH)/CMSIS/Device/ARTERY/AT32F4xx/inc \
 $(LIBEMB_PATH)/component/display \
-$(TARGET_PATH)/inc \
+$(TARGET_DIR)/inc \
 $(DRIVER_SOC_PATH)/inc \
 $(DRIVER_COMPONENT_PATH) \
 $(LIB_MULTIPROTOCOL_PATH) \
@@ -72,7 +70,7 @@ AS_INCLUDES =\
 TARGET_SOURCES = \
 $(CMSIS_PATH)/Device/ARTERY/AT32F4xx/src/startup_at32f415cbt7.c\
 $(CMSIS_PATH)/Device/ARTERY/AT32F4xx/src/system_at32f4xx.c\
-$(TARGET_PATH)/src/board_dk415.c \
+$(TARGET_DIR)/src/board_dk415.c \
 
 DRV_SOURCES = \
 $(DRIVER_PATH)/clock/clock_at32f4xx.c \
