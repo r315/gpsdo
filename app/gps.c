@@ -7,28 +7,40 @@
 
 // protocols UBX, NMEA 2.3
 
-static uint8_t nmea_sentence[NMEA_SENTENCE_MAX_SIZE];
+// Two buffers: one is being filled while the other is being sent
+static char nmea_buf[2][NMEA_SENTENCE_MAX_SIZE];
+static uint8_t nmea_wr_buf;
 static uint16_t nmea_wr_idx;
-static uint16_t nmea_rd_idx;
 static double raw;
 typedef void (*fparser_t)(uint8_t, const char*, void*);
 
-int gpsHasline(void)
-{
-    return nmea_wr_idx == NMEA_SENTENCE_MAX_SIZE;
-}
-
+/**
+ * @brief Assemble a sentence from received characters
+ *
+ * @return sentence length when complete, 0 otherwise
+ */
 int gpsPushChar(char c)
 {
-    if(nmea_wr_idx < NMEA_SENTENCE_MAX_SIZE - 1){
-        nmea_sentence[nmea_wr_idx++] = c;
-        if(c == '\n'){
-            int len = nmea_wr_idx;
-            nmea_wr_idx = 0;
-            return len;
-        }
+    if(c == '$'){
+        nmea_wr_idx = 0;    // resynchronise on start of sentence
     }
-    return 0;
+
+    if(nmea_wr_idx >= NMEA_SENTENCE_MAX_SIZE - 1){
+        nmea_wr_idx = 0;    // too long, discard
+        return 0;
+    }
+
+    nmea_buf[nmea_wr_buf][nmea_wr_idx++] = c;
+
+    if(c != '\n'){
+        return 0;
+    }
+
+    int len = nmea_wr_idx;
+    nmea_buf[nmea_wr_buf][len] = '\0';
+    nmea_wr_buf ^= 1;
+    nmea_wr_idx = 0;
+    return len;
 }
 
 int gpsInit(void)
@@ -44,12 +56,7 @@ int gpsInit(void)
  */
 const char *nmeaSentenceGet(void)
 {
-    if(gpsHasline()){
-        nmea_sentence[nmea_wr_idx] = '\0';
-        return (const char*)nmea_sentence;
-    }
-
-    return NULL;
+    return nmea_buf[nmea_wr_buf ^ 1];   // last completed sentence
 }
 
 

@@ -26,6 +26,7 @@
 /* FreeRTOS stuff */
 #define SERIAL1_QUEUE_SIZE      32
 #define SERIAL3_QUEUE_SIZE      32
+#define GPS_RX_QUEUE_SIZE       128
 
 #if defined(ENABLE_APP_PRINT)
 
@@ -44,7 +45,6 @@ enum sys_evt {
     SYS_EVT_PPS_OFF,
     SYS_EVT_COUNT,
     SYS_EVT_OCXO,
-    SYS_EVT_GPS,
 };
 
 typedef struct app_eep {
@@ -88,6 +88,9 @@ typedef struct app_state {
     QueueHandle_t event_queue;
 #ifdef ENABLE_CLI
     QueueHandle_t cli_rx_queue;
+#endif
+#ifdef ENABLE_GPS
+    QueueHandle_t gps_rx_queue;
 #endif
 }app_t;
 
@@ -580,7 +583,7 @@ static int gpsCmd(int argc, char **argv)
         return CLI_OK;
     }
 
-    if(CLI_IS_PARM_1("tunnel")){
+    if(CLI_IS_PARM_1("tunnel") && argc > 2){
         sapp.gps_tunnel = !!(argv[2][0] == '1');
         return CLI_OK;
     }
@@ -868,10 +871,33 @@ static void cliTask(void *arg)
  */
 static void gpsRxHandler(uint8_t c)
 {
-    if(sapp.gps_tunnel){
-        if(gpsPushChar(c)){
-            enum sys_evt evt = SYS_EVT_GPS;
-            xQueueSendFromISR(sapp.event_queue, &evt, 0);
+    BaseType_t woken = pdFALSE;
+    xQueueSendFromISR(sapp.gps_rx_queue, &c, &woken);
+    portYIELD_FROM_ISR(woken);
+}
+
+/**
+ * @brief Assembles NMEA sentences and forwards them to the console
+ * @param arg
+ */
+static void gpsTask(void *arg)
+{
+    (void)arg;
+    char c;
+
+    sapp.gps_rx_queue = xQueueCreate(GPS_RX_QUEUE_SIZE, 1);
+    serial2RxHandlerSet(gpsRxHandler);
+
+    for( ;; ){
+        if(xQueueReceive(sapp.gps_rx_queue, &c, portMAX_DELAY) != pdPASS){
+            continue;
+        }
+
+        int len = gpsPushChar(c);
+
+        if(len && sapp.gps_tunnel){
+            // Not APP_PRINT, which is limited to 64 characters
+            serial1.write(nmeaSentenceGet(), len);
         }
     }
 }
@@ -902,10 +928,6 @@ static void sysTask(void *arg)
     ppsInt(ppsHandler);
     #endif
 
-    #ifdef ENABLE_GPS
-    serial2RxHandlerSet(gpsRxHandler);
-    #endif
-
     for( ;; ){
         TickType_t start_ticks = xTaskGetTickCount();
         if(xQueueReceive(sapp.event_queue, &evt, portMAX_DELAY) != pdPASS){
@@ -934,15 +956,6 @@ static void sysTask(void *arg)
             //}
             countStart();
             sapp.count_ready = 1;
-            break;
-
-            case SYS_EVT_GPS:
-            #ifdef ENABLE_GPS
-                const char *sentence = nmeaSentenceGet();
-                if(sentence){
-                    APP_PRINT("%s", sentence);
-                }
-            #endif
             break;
 
             case SYS_EVT_OCXO:
@@ -1053,6 +1066,9 @@ void app(void *arg)
     const app_tsk_t app_tasks [] = {
         {sysTask, "sys", configMINIMAL_STACK_SIZE, NULL, 1},
         {logTask, "log", configMINIMAL_STACK_SIZE, NULL, 1},
+        #ifdef ENABLE_GPS
+        {gpsTask, "gps", configMINIMAL_STACK_SIZE * 2, NULL, 1},
+        #endif
         #ifdef ENABLE_CLI
         {cliTask, "cli", configMINIMAL_STACK_SIZE * 8, NULL, 1},
         #endif

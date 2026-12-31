@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define NMEA_SENTENCE_MAX_SIZE      (80 + 2)
+#define NMEA_SENTENCE_MAX_SIZE      (100)
 
 /**
 GGA Global Positioning System Fix Data. Time, Position and fix related data for a GPS receiver
@@ -45,7 +45,6 @@ typedef struct {
 int gpsInit(void);
 void gpsFilter(const char *filter);
 int gpsPushChar(char c);
-int gpsHasline(void);
 
 const char *nmeaSentenceGet(void);
 enum nmea_ident nmeaSentenceParse(const char* sentence, void* parsed);

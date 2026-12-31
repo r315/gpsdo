@@ -14,7 +14,7 @@ FEATURE_ENABLE +=ENABLE_CFD
 #FEATURE_ENABLE +=ENABLE_SPI
 FEATURE_ENABLE +=ENABLE_ADC
 FEATURE_ENABLE +=ENABLE_CLI ENABLE_CLI_COLOR
-#FEATURE_ENABLE +=ENABLE_GPS
+FEATURE_ENABLE +=ENABLE_GPS
 FEATURE_ENABLE +=ENABLE_PPS
 FEATURE_ENABLE +=ENABLE_IOEXPANDER
 FEATURE_ENABLE +=ENABLE_COUNT
@@ -207,6 +207,7 @@ CFLAGS   =$(MCU) $(OPT) $(addprefix -D, $(C_DEFS)) $(addprefix -I, $(C_INCLUDES)
 CPPFLAGS =$(MCU) $(OPT) $(addprefix -D, $(C_DEFS)) $(addprefix -I, $(C_INCLUDES)) -fdata-sections -ffunction-sections -fno-unwind-tables -fno-exceptions -fno-rtti -fno-builtin
 LDFLAGS  =$(MCU) $(SPECS) -Wl,-Map=$(BUILD_DIR)/$(TARGET).map,-gc-sections,-cref
 
+CFLAGS +=-MMD -MP
 #CFLAGS += -MMD -MP -MF"$(@:%.o=%.d)" -MT"$(@:%.o=%.d)" -Wa,-a,-ad,-alms=$(BUILD_DIR)/$(notdir $(<:.c=.lst))
 #######################################
 # Libraries
@@ -333,4 +334,5 @@ export GCC_COLORS='error=01;31:warning=01;35:note=01;36:caret=01;32:locus=01:quo
 #unexport GCC_COLORS
 endif
 
+-include $(wildcard $(BUILD_DIR)/*.d)
 # *** EOF ***
