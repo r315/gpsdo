@@ -83,9 +83,12 @@ typedef struct app_state {
     uint32_t log_interval;
     uint32_t log_tick;
     uint64_t up_time;
-    QueueHandle_t event;
     app_eep_t eep;
     countres_t count;
+    QueueHandle_t event_queue;
+#ifdef ENABLE_CLI
+    QueueHandle_t cli_rx_queue;
+#endif
 }app_t;
 
 static app_t sapp;
@@ -95,29 +98,39 @@ static void countHandler(countres_t cnt)
 {
     sapp.count = cnt;
     enum sys_evt evt = SYS_EVT_COUNT;
-    xQueueSendFromISR(sapp.event, &evt, 0);
+    xQueueSendFromISR(sapp.event_queue, &evt, 0);
 }
 #endif
 
 #ifdef ENABLE_PPS
+/**
+ * @brief Called from pps timer interrupt to notify
+ * application of pps event
+ * @param
+ */
 static void ppsHandler(void)
 {
     enum sys_evt evt = SYS_EVT_PPS_ON;
-    xQueueSendFromISR(sapp.event, &evt, 0);
-
+    xQueueSendFromISR(sapp.event_queue, &evt, 0);
 }
 
+/**
+ * @brief Called from software timer to notify of
+ * pps end event
+ * @param xTimer
+ */
 static void ppsxTimer(TimerHandle_t xTimer)
 {
     (void)xTimer;
     enum sys_evt evt = SYS_EVT_PPS_OFF;
-    xQueueSendFromISR(sapp.event, &evt, 0);
+    xQueueSendFromISR(sapp.event_queue, &evt, 0);
 }
 #endif
 
 #if defined(ENABLE_APP_PRINT)
 /**
- * @brief
+ * @brief   Helper to print a line with a repeated pattern
+ *
  * @param start
  * @param mid
  * @param end
@@ -215,7 +228,7 @@ static void logCount(countres_t count, enum count_cfg mode)
 /**
  * @brief Obtain external temperature using adc and k type thermistor
  * @param
- * @return temperature in degre C
+ * @return temperature in degrees C
  */
 static float tempRead(void)
 {
@@ -237,15 +250,13 @@ static float tempRead(void)
 #endif
 
 #ifdef ENABLE_CLI
-static QueueHandle_t cli_rx_queue;
-
 /**
  * @brief Handler for cli received data
  * @param c
  */
 static void cliRxHandler(uint8_t c)
 {
-    xQueueSendFromISR(cli_rx_queue, &c, 0);
+    xQueueSendFromISR(sapp.cli_rx_queue, &c, 0);
 }
 
 /**
@@ -256,7 +267,7 @@ static void cliRxHandler(uint8_t c)
 char cliReadChar(void)
 {
     char c;
-    while(xQueueReceive(cli_rx_queue, &c, portMAX_DELAY) != pdPASS){
+    while(xQueueReceive(sapp.cli_rx_queue, &c, portMAX_DELAY) != pdPASS){
         ;
     }
     return c;
@@ -281,17 +292,6 @@ static int adcCmd(int argc, char **argv)
         APP_PRINT(" vref_raw  : %ld\n", adcCalibrate());
         adcConversionStart(TRUE);
         APP_PRINT(" vref      : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
-        return CLI_OK;
-    }
-
-    if(CLI_IS_PARM_1("chv")){
-        APP_PRINT(" VTHT  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_TS_EXT));
-        APP_PRINT(" VREF  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
-        APP_PRINT(" VDD   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_VDD));
-        #ifdef ENABLE_DAC
-        APP_PRINT(" VDAC  : %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
-        #endif
-        APP_PRINT(" VOXCO : %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC));
         return CLI_OK;
     }
 
@@ -705,23 +705,27 @@ static int sysCmd(int argc, char **argv)
 
     if(CLI_IS_PARM_1("status")){
     #ifdef ENABLE_ADC
+        adcConversionStart(TRUE);
         float temp = tempRead();
-        APP_PRINT(" OCXO Temp  : %d.%d\xf8\x43\n", (int)temp, (int)(temp*10)%10);
-        //APP_PRINT(" VOXCO      : %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC) * 2);
-        //APP_PRINT(" VDAC OUT   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
-        //APP_PRINT(" ADC VREF   : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
-        //APP_PRINT(" VDD        : %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV)); // Assemble voltage divider
+        APP_PRINT(" OCXO Temp\t: %d.%d\xf8\x43\n", (int)temp, (int)(temp*10)%10);
+        APP_PRINT(" VTHT\t\t: %ldmV\n", adcVoltageGet(ADC_CHANNEL_TS_EXT));
+        APP_PRINT(" VREF\t\t: %ldmV\n", adcVoltageGet(ADC_CHANNEL_INTRV));
+        APP_PRINT(" VDD\t\t: %ldmV\n", adcVoltageGet(ADC_CHANNEL_VDD));
+        #ifdef ENABLE_DAC
+        APP_PRINT(" VDAC\t\t: %ldmV\n", adcVoltageGet(ADC_CHANNEL_DAC_FB));
+        #endif
+        APP_PRINT(" VOXCO\t\t: %ldmV\n", adcVoltageGet(ADC_CHANNEL_OXCO_VCC));
     #endif
     #ifdef ENABLE_COUNT
-        APP_PRINT(" Count mode : %s\n", countModeGet() == COUNT_CFG_DIRECT ? "direct" : "reciprocal");
-        APP_PRINT(" Last count : %lu\n", sapp.count_mode ? sapp.count.integer : (uint32_t)sapp.count.fp);
+        APP_PRINT(" Count mode\t: %s\n", countModeGet() == COUNT_CFG_DIRECT ? "direct" : "reciprocal");
+        APP_PRINT(" Last count\t: %lu\n", sapp.count_mode ? sapp.count.integer : (uint32_t)sapp.count.fp);
     #endif
     #ifdef ENABLE_PPS
-        APP_PRINT(" PPS Out    : %s\n", ppsSelectGet() == PPS_SEL_GPS ? "GPS" : "SOC");
+        APP_PRINT(" PPS Out\t: %s\n", ppsSelectGet() == PPS_SEL_GPS ? "GPS" : "SOC");
     #endif
-        APP_PRINT(" CLK Out    : %s\n", clockSelectGet() == CLK_SEL_SOC ? "SOC" : "SYNTH");
+        APP_PRINT(" CLK Out\t: %s\n", clockSelectGet() == CLK_SEL_SOC ? "SOC" : "SYNTH");
     #ifdef ENABLE_GPS
-        APP_PRINT(" GPS -> EXT : %d\n", ppsGpsOutEnGet());
+        APP_PRINT(" CLK In \t: %s\n", ppsTestGet() == PPS_TEST_OFF ? "CLK In" : "GPS PPS Out");
     #endif
         // DAC output % ?
         // GPS Locked / PPS available
@@ -733,7 +737,7 @@ static int sysCmd(int argc, char **argv)
         uint8_t mm = (totalSec / 60) % 60;
         uint8_t ss = totalSec % 60;
 
-        APP_PRINT("Up Time: %02d:%02d:%02d\n", hh, mm, ss);
+        APP_PRINT(" Up Time\t: %02d:%02d:%02d\n", hh, mm, ss);
         return CLI_OK;
     }
 
@@ -840,7 +844,7 @@ static void cliTask(void *arg)
 {
     (void)arg;
 
-    cli_rx_queue = xQueueCreate(SERIAL1_QUEUE_SIZE, 1);
+    sapp.cli_rx_queue = xQueueCreate(SERIAL1_QUEUE_SIZE, 1);
 
     CLI_Init("gpsdo >", &serial1);
     CLI_RegisterCommand(cli_cmds, sizeof(cli_cmds) / sizeof(cli_command_t));
@@ -861,7 +865,10 @@ static void cliTask(void *arg)
 static QueueHandle_t gps_rx_queue;
 #endif
 
-
+/**
+ * @brief
+ * @param arg
+ */
 static void sysTask(void *arg)
 {
     (void)arg;
@@ -877,7 +884,7 @@ static void sysTask(void *arg)
     );
     #endif
 
-    sapp.event = xQueueCreate(4, 1);
+    sapp.event_queue = xQueueCreate(4, 1);
 
     #ifdef ENABLE_PPS
     ppsInt(ppsHandler);
@@ -889,7 +896,7 @@ static void sysTask(void *arg)
 
     for( ;; ){
         TickType_t start_ticks = xTaskGetTickCount();
-        if(xQueueReceive(sapp.event, &evt, portMAX_DELAY) != pdPASS){
+        if(xQueueReceive(sapp.event_queue, &evt, portMAX_DELAY) != pdPASS){
             continue;
         }
 

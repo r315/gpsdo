@@ -217,8 +217,8 @@ void ppsSync(void);
 void ppsPulseSet(uint16_t unit);
 void ppsInt(void (*cb)(void));
 enum pps_sel ppsSelectGet(void);
-uint8_t ppsGpsOutEnGet(void);
 void ppsTest(enum pps_test en);
+enum pps_test ppsTestGet(void);
 #endif
 
 void clockSelect(enum clk_sel sel);

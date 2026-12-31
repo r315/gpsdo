@@ -876,6 +876,14 @@ void ppsSelect(enum pps_sel sel)
 }
 
 /**
+ * @brief Get which pps is being fed to SoC
+ */
+enum pps_sel ppsSelectGet(void)
+{
+    return GPIO_Read(PPS_SEL_PIN) ? PPS_SEL_GPS : PPS_SEL_SOC;
+}
+
+/**
  * @brief Enable/disable GPS pps to EXT_IN connetor
  * @param
  */
@@ -884,14 +892,12 @@ void ppsTest(enum pps_test en)
     GPIO_Write(GPS_OUT_EN_PIN, en & 1);
 }
 
-enum pps_sel ppsSelectGet(void)
+/**
+ * @brief Return if GPS pps output is enabled
+ */
+enum pps_test ppsTestGet(void)
 {
-    return GPIO_Read(PPS_SEL_PIN) ? PPS_SEL_GPS : PPS_SEL_SOC;
-}
-
-uint8_t ppsGpsOutEnGet(void)
-{
-    return !GPIO_Read(GPS_OUT_EN_PIN);
+    return GPIO_Read(GPS_OUT_EN_PIN) ? PPS_TEST_ON : PPS_TEST_OFF;
 }
 #endif /* ENABLE_PPS */
 
@@ -1298,7 +1304,7 @@ int main(void)
         DBG_BOARD_ERR("Fail to start pps");
     }
     GPIO_Config(PPS_SEL_PIN, GPO_LS);
-    GPIO_Write(GPS_OUT_EN_PIN, GPIO_PIN_HIGH);
+    GPIO_Write(GPS_OUT_EN_PIN, GPIO_PIN_LOW);
     GPIO_Config(GPS_OUT_EN_PIN, GPO_LS);
 #endif
 
