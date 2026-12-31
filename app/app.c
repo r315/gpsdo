@@ -862,7 +862,19 @@ static void cliTask(void *arg)
 #endif /* ENABLE_CLI */
 
 #ifdef ENABLE_GPS
-static QueueHandle_t gps_rx_queue;
+/**
+ * @brief
+ * @param c
+ */
+static void gpsRxHandler(uint8_t c)
+{
+    if(sapp.gps_tunnel){
+        if(gpsPushChar(c)){
+            enum sys_evt evt = SYS_EVT_GPS;
+            xQueueSendFromISR(sapp.event_queue, &evt, 0);
+        }
+    }
+}
 #endif
 
 /**
@@ -891,7 +903,7 @@ static void sysTask(void *arg)
     #endif
 
     #ifdef ENABLE_GPS
-    gps_rx_queue = xQueueCreate(SERIAL3_QUEUE_SIZE, 1);
+    serial2RxHandlerSet(gpsRxHandler);
     #endif
 
     for( ;; ){
@@ -926,11 +938,9 @@ static void sysTask(void *arg)
 
             case SYS_EVT_GPS:
             #ifdef ENABLE_GPS
-                if(sapp.gps_tunnel){
-                    const char *sentence = nmeaSentenceGet();
-                    if(sentence){
-                        APP_PRINT("%s", sentence);
-                    }
+                const char *sentence = nmeaSentenceGet();
+                if(sentence){
+                    APP_PRINT("%s", sentence);
                 }
             #endif
             break;
@@ -1020,7 +1030,7 @@ void app(void *arg)
     #endif
 
     #ifdef ENABLE_GPS
-    gpsInit(&serial2);
+    gpsInit();
     #endif
 
     #ifdef ENABLE_COUNT

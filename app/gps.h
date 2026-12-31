@@ -2,7 +2,6 @@
 #define _gps_h_
 
 #include <stdint.h>
-#include "stdinout.h"
 
 #define NMEA_SENTENCE_MAX_SIZE      (80 + 2)
 
@@ -43,10 +42,10 @@ typedef struct {
     char nsat;            // Number of visible satellites, 00 - 12
 } nmea_gpgga_t;
 
-uint32_t gpsInit(stdinout_t *uart);
-void gpsProcess(void);
-
+int gpsInit(void);
 void gpsFilter(const char *filter);
+int gpsPushChar(char c);
+int gpsHasline(void);
 
 const char *nmeaSentenceGet(void);
 enum nmea_ident nmeaSentenceParse(const char* sentence, void* parsed);

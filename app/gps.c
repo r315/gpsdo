@@ -8,49 +8,33 @@
 // protocols UBX, NMEA 2.3
 
 static uint8_t nmea_sentence[NMEA_SENTENCE_MAX_SIZE];
-static uint16_t serial_wr_idx;
-static stdinout_t *serial;
+static uint16_t nmea_wr_idx;
+static uint16_t nmea_rd_idx;
 static double raw;
 typedef void (*fparser_t)(uint8_t, const char*, void*);
 
-
-static uint8_t gps_line_get(void)
+int gpsHasline(void)
 {
-    uint8_t len;
-    char c;
+    return nmea_wr_idx == NMEA_SENTENCE_MAX_SIZE;
+}
 
-    if(serial->available()){
-        serial->read(&c, 1);
-        nmea_sentence[serial_wr_idx++] = c;
+int gpsPushChar(char c)
+{
+    if(nmea_wr_idx < NMEA_SENTENCE_MAX_SIZE - 1){
+        nmea_sentence[nmea_wr_idx++] = c;
         if(c == '\n'){
-            // no need for double buffer
-            // since buffer is copied to DMA buffer
-            len = serial_wr_idx;
-            serial_wr_idx = 0;
+            int len = nmea_wr_idx;
+            nmea_wr_idx = 0;
             return len;
         }
     }
-
     return 0;
 }
 
-uint32_t gpsInit(stdinout_t *uart)
+int gpsInit(void)
 {
-    if(!uart){
-        return 0;
-    }
-
-    serial = uart;
-    serial_wr_idx = 0;
+    nmea_wr_idx = 0;
     return 1;
-}
-
-void gpsProcess(void)
-{
-    uint8_t len;
-    if((len = gps_line_get()) > 0){
-        serial->write((const char*)nmea_sentence, len);
-    }
 }
 
 /**
@@ -60,10 +44,8 @@ void gpsProcess(void)
  */
 const char *nmeaSentenceGet(void)
 {
-    uint8_t len;
-
-    if((len = gps_line_get()) > 0){
-        nmea_sentence[len] = '\0';
+    if(gpsHasline()){
+        nmea_sentence[nmea_wr_idx] = '\0';
         return (const char*)nmea_sentence;
     }
 
