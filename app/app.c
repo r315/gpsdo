@@ -580,8 +580,8 @@ static int gpsCmd(int argc, char **argv)
         return CLI_OK;
     }
 
-    if(CLI_IS_PARM_2("tunnel")){
-        sapp.gps_tunnel = !!(argv[3][0] == '1');
+    if(CLI_IS_PARM_1("tunnel")){
+        sapp.gps_tunnel = !!(argv[2][0] == '1');
         return CLI_OK;
     }
 
